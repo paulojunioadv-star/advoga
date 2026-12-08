@@ -442,7 +442,7 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
 <!-- CLIENTES -->
 <div class="panel" id="p-clientes">
   <div class="card">
-    <div class="ch"><span class="ct">Clientes</span><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" placeholder="Buscar..." style="border:1px solid var(--border);border-radius:var(--r);padding:6px 10px;font-size:12px;outline:none;width:160px" oninput="filtrarLista('cli-body',this.value)"><button class="btn" onclick="abrirImportCSV()" title="Importar CSV"><i class="ti ti-upload"></i> Importar</button><button class="btn btn-p" onclick="openModal('cliente')"><i class="ti ti-plus"></i> Novo</button></div></div>
+    <div class="ch"><span class="ct">Clientes</span><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" placeholder="Buscar..." style="border:1px solid var(--border);border-radius:var(--r);padding:6px 10px;font-size:12px;outline:none;width:160px" oninput="filtrarLista('cli-body',this.value)"><button class="btn so-local" style="display:none" onclick="sincronizarPastasPC(false)" title="Traz para o CRM os clientes e processos das pastas do computador"><i class="ti ti-folders"></i> Puxar das pastas</button><button class="btn" onclick="abrirImportCSV()" title="Importar CSV"><i class="ti ti-upload"></i> Importar</button><button class="btn btn-p" onclick="openModal('cliente')"><i class="ti ti-plus"></i> Novo</button></div></div>
     <div class="tbl-wrap"><table><thead><tr><th>Cliente / CPF</th><th>Telefone / WhatsApp</th><th>Drive</th><th>Status</th><th>Processos</th><th>Ações</th></tr></thead><tbody id="cli-body"></tbody></table></div>
   </div>
 </div>
@@ -1336,6 +1336,7 @@ async function carregarDados(){
   });
   salvarLocal(); renderAll();
   if(cur==='agenda')renderAgenda();
+  if(window._painelLocal) sincronizarPastasPC(true);
 }
 
 async function salvarAba(aba,dados){
@@ -2539,8 +2540,61 @@ function validarCPF(input){
 // e a aba "Pastas do PC" aparece. No site online essa verificação nem roda, e os dados dos clientes nunca saem do PC.
 (function detectarPainelLocal(){
   if(!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
-  fetch('/api/estado',{cache:'no-store'}).then(function(r){ if(r.ok){ const n=g('nav-local'); if(n) n.style.display='flex'; } }).catch(function(){});
+  fetch('/api/estado',{cache:'no-store'}).then(function(r){ if(r.ok){
+    window._painelLocal=true;
+    const n=g('nav-local'); if(n) n.style.display='flex';
+    document.querySelectorAll('.so-local').forEach(function(b){ b.style.display=''; });
+    if(sheetId&&gToken&&db.clientes) sincronizarPastasPC(true);
+  } }).catch(function(){});
 })();
+
+// Pastas do PC -> Clientes e Processos do CRM.
+// Só ADICIONA o que falta: nunca apaga nem muda um cadastro que já existe na planilha.
+function _normNome(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function _digitos(t){ return String(t||'').replace(/\D/g,''); }
+let _sincRodando=false;
+async function sincronizarPastasPC(silencioso){
+  if(!window._painelLocal||_sincRodando) return;
+  if(!sheetId||!gToken){ if(!silencioso) toast('Conecte sua conta Google primeiro.','err'); return; }
+  _sincRodando=true;
+  try{
+    if(!silencioso){ showLoading('Lendo as pastas do PC...'); await carregarDados(); }  // parte da planilha mais recente
+    const E=await (await fetch('/api/estado',{cache:'no-store'})).json();
+    const pastas=((E.dados&&E.dados.clientes)||[]).filter(function(c){ return c.existe!==false; });
+    const ands=E.andamentos||{};
+    const porNome={};
+    db.clientes.forEach(function(c){ porNome[_normNome(c.nome)]=c; });
+    const procs={};
+    db.processos.forEach(function(p){ const d=_digitos(p.numero); if(d) procs[d]=p; });
+    let novosCli=0, novosProc=0;
+    pastas.forEach(function(pc){
+      const nome=String(pc.nome||pc.pasta).trim(); if(!nome) return;
+      // "Fulano - CASO X" usa o cliente "Fulano", se ele já existir
+      let cli=porNome[_normNome(nome)]||porNome[_normNome(nome.split(' - ')[0])];
+      if(!cli){
+        cli={id:genId(),nome:nome,status:'ativo',obs:'Criado a partir da pasta do PC: '+pc.pasta};
+        db.clientes.push(cli); porNome[_normNome(nome)]=cli; novosCli++;
+      }
+      (pc.processos||[]).forEach(function(pr){
+        if(pr.ativo===false||pr.sugerido) return;
+        const d=_digitos(pr.numero); if(d.length!==20||procs[d]) return;
+        const info=(ands[pr.numero]&&ands[pr.numero].info)||{};
+        const np={id:genId(),numero:pr.numero,assunto:pr.descricao||info.assuntos||info.classe||'',cliente:cli.nome,
+                  vara:info.orgao||'',status:'andamento',obs:'Vindo da pasta do PC: '+pc.pasta+(pr.subpasta?' / '+pr.subpasta:'')};
+        db.processos.push(np); procs[d]=np; novosProc++;
+      });
+    });
+    if(novosCli||novosProc){
+      salvarLocal(); renderAll();
+      if(novosCli) await salvarClientes();
+      if(novosProc) await salvarProcessos();
+      toast('Pastas do PC: '+novosCli+' cliente(s) e '+novosProc+' processo(s) novos no CRM.','ok');
+    }else if(!silencioso){
+      toast('Tudo em dia: todas as pastas do PC já estão no CRM.','ok');
+    }
+  }catch(e){ if(!silencioso) toast('Erro ao puxar das pastas: '+e.message,'err'); }
+  finally{ _sincRodando=false; if(!silencioso) hideLoading(); }
+}
 
 function initPWA(){
   // Manifest dinâmico inline
