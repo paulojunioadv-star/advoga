@@ -442,7 +442,7 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
 <!-- CLIENTES -->
 <div class="panel" id="p-clientes">
   <div class="card">
-    <div class="ch"><span class="ct">Clientes</span><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" placeholder="Buscar..." style="border:1px solid var(--border);border-radius:var(--r);padding:6px 10px;font-size:12px;outline:none;width:160px" oninput="filtrarLista('cli-body',this.value)"><button class="btn" onclick="abrirImportCSV()" title="Importar CSV"><i class="ti ti-upload"></i> Importar</button><button class="btn btn-p" onclick="openModal('cliente')"><i class="ti ti-plus"></i> Novo</button></div></div>
+    <div class="ch"><span class="ct">Clientes</span><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" placeholder="Buscar..." style="border:1px solid var(--border);border-radius:var(--r);padding:6px 10px;font-size:12px;outline:none;width:160px" oninput="filtrarLista('cli-body',this.value)"><button class="btn so-local" style="display:none" onclick="sincronizarPastasPC(false)" title="Traz para o CRM os clientes e processos das pastas do computador"><i class="ti ti-folders"></i> Puxar das pastas</button><button class="btn" onclick="abrirImportCSV()" title="Importar CSV"><i class="ti ti-upload"></i> Importar</button><button class="btn btn-p" onclick="openModal('cliente')"><i class="ti ti-plus"></i> Novo</button></div></div>
     <div class="tbl-wrap"><table><thead><tr><th>Cliente / CPF</th><th>Telefone / WhatsApp</th><th>Drive</th><th>Status</th><th>Processos</th><th>Ações</th></tr></thead><tbody id="cli-body"></tbody></table></div>
   </div>
 </div>
@@ -1336,6 +1336,7 @@ async function carregarDados(){
   });
   salvarLocal(); renderAll();
   if(cur==='agenda')renderAgenda();
+  if(window._painelLocal) sincronizarPastasPC(true);
 }
 
 async function salvarAba(aba,dados){
@@ -2539,8 +2540,140 @@ function validarCPF(input){
 // e a aba "Pastas do PC" aparece. No site online essa verificação nem roda, e os dados dos clientes nunca saem do PC.
 (function detectarPainelLocal(){
   if(!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
-  fetch('/api/estado',{cache:'no-store'}).then(function(r){ if(r.ok){ const n=g('nav-local'); if(n) n.style.display='flex'; } }).catch(function(){});
+  fetch('/api/estado',{cache:'no-store'}).then(function(r){ if(r.ok){
+    window._painelLocal=true;
+    const n=g('nav-local'); if(n) n.style.display='flex';
+    document.querySelectorAll('.so-local').forEach(function(b){ b.style.display=''; });
+    if(sheetId&&gToken&&db.clientes) sincronizarPastasPC(true);
+  } }).catch(function(){});
 })();
+
+// Pastas do PC -> Clientes e Processos do CRM.
+// Só ADICIONA o que falta: nunca apaga nem muda um cadastro que já existe na planilha.
+function _normNome(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function _digitos(t){ return String(t||'').replace(/\D/g,''); }
+let _sincRodando=false;
+function _iso(d){ return d.toISOString().slice(0,10); }
+function _diaUtil(iso){ const d=new Date(iso+'T12:00:00Z').getUTCDay(); return d!==0&&d!==6&&!isFeriado(iso); }
+function _proxUtil(iso){ let d=new Date(iso+'T12:00:00Z'); do{ d.setUTCDate(d.getUTCDate()+1); }while(!_diaUtil(_iso(d))); return _iso(d); }
+function _audiencia(t){ const m=String(t||'').match(/audi[êe]ncia[^.]{0,200}?(\d{2})\/(\d{2})\/(\d{4})(?:[^\d]{0,20}(\d{1,2})[:h](\d{2}))?/i);
+  return m?{data:m[3]+'-'+m[2]+'-'+m[1],hora:m[4]?m[4].padStart(2,'0')+':'+m[5]:''}:null; }
+// Publicações do DJEN e itens da agenda do painel viram compromissos no CRM e no Google Agenda.
+// Cada compromisso guarda uma marca [ref:...] nas observações, para nunca ser criado duas vezes.
+// Publicações do DJEN (baixadas pelo painel) entram na aba Intimações, sem repetir as que já estão lá.
+async function _intimacoesDoDJEN(E,pastas,porNome){
+  const ja=new Set();
+  (db.intimacoes||[]).forEach(function(i){ ja.add(String(i.id)); const dp=String(i.data_publicacao||''), m=dp.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    ja.add(_digitos(i.numero_processo)+'|'+(m?m[3]+'-'+m[2]+'-'+m[1]:dp.slice(0,10))); });
+  const cliDoNum={};
+  pastas.forEach(function(pc){ const nome=String(pc.nome||pc.pasta).trim(); const cli=porNome[_normNome(nome)]||porNome[_normNome(nome.split(' - ')[0])];
+    (pc.processos||[]).forEach(function(pr){ cliDoNum[_digitos(pr.numero)]=cli?cli.nome:nome; }); });
+  const agora=new Date().toISOString(), linhas=[], novos=[];
+  (E.publicacoes||[]).forEach(function(p){
+    const id='djen-'+(p.id||'')+'-'+_digitos(p.numero), k=_digitos(p.numero)+'|'+p.data;
+    if(ja.has(id)||ja.has(k)) return; ja.add(id); ja.add(k);
+    const cli=cliDoNum[_digitos(p.numero)];
+    const texto=((cli?'Cliente: '+cli+'\n':'')+[p.tipo,p.orgao,p.classe].filter(Boolean).join(' · ')+'\n'+(p.texto||'')).slice(0,8000);
+    const o={id:id,data_publicacao:p.data,numero_processo:p.numero,tribunal:p.tribunal||'',texto:texto,lido:'',recebido_em:agora};
+    novos.push(o); linhas.push(ABA_KEYS.Intimacoes.map(function(h){ return o[h]||''; }));
+  });
+  if(!linhas.length) return 0;
+  await sheetsReq('POST','/'+sheetId+'/values/Intimacoes!A:G:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{values:linhas});
+  db.intimacoes=(db.intimacoes||[]).concat(novos);
+  return novos.length;
+}
+
+async function _agendaDasPastas(E,pastas,porNome){
+  const hoje=_iso(new Date()), limite=_iso(new Date(Date.now()-30*864e5));
+  const ano=+hoje.slice(0,4); await carregarFeriados(ano); await carregarFeriados(ano+1);
+  const refs=new Set(); db.eventos.forEach(function(e){ const m=String(e.obs||'').match(/\[ref:([^\]]+)\]/); if(m) refs.add(m[1]); });
+  const cliDoNum={}, cliDaPasta={};
+  pastas.forEach(function(pc){
+    const nome=String(pc.nome||pc.pasta).trim();
+    const cli=porNome[_normNome(nome)]||porNome[_normNome(nome.split(' - ')[0])];
+    cliDaPasta[pc.pasta]=cli?cli.nome:nome;
+    (pc.processos||[]).forEach(function(pr){ if(pr.ativo!==false&&!pr.sugerido) cliDoNum[_digitos(pr.numero)]=cliDaPasta[pc.pasta]; });
+  });
+  const novos=[];
+  (E.publicacoes||[]).forEach(function(p){
+    const cliente=cliDoNum[_digitos(p.numero)]; if(!cliente||!p.data||p.data<limite) return;
+    const ref='djen-'+(p.id||'')+'-'+_digitos(p.numero)+'-'+p.data;
+    if(refs.has(ref)) return;
+    const au=_audiencia(p.texto);
+    if(au&&au.data>=hoje){
+      novos.push({titulo:'Audiência · '+cliente+' · '+p.numero,data:au.data,hora:au.hora||'09:00',tipo:'audiencia',cliente:cliente,local:p.orgao||'',
+        obs:'Data lida automaticamente da publicação do DJEN ('+p.tribunal+'). CONFERIR no processo.\n[ref:'+ref+']'});
+    }else{
+      // não sabemos o tamanho do prazo; o lembrete cai no dia em que a contagem começa, para o advogado conferir
+      const pub=_proxUtil(p.data), inicio=_proxUtil(pub);
+      if(inicio<hoje&&p.data<_iso(new Date(Date.now()-7*864e5))) return;
+      novos.push({titulo:'CONFERIR PRAZO · '+(p.tipo||'Intimação')+' · '+cliente+' · '+p.numero,data:inicio<hoje?hoje:inicio,hora:'09:00',tipo:'prazo',cliente:cliente,local:'',
+        obs:'Publicação do DJEN ('+p.tribunal+') disponibilizada em '+p.data.split('-').reverse().join('/')+'. A contagem começa em '+inicio.split('-').reverse().join('/')+' (estimativa, confira feriados locais e o tipo de prazo).\n[ref:'+ref+']'});
+    }
+    refs.add(ref);
+  });
+  ((E.dados&&E.dados.agenda)||[]).forEach(function(a){
+    if(a.feito||!a.data||a.data<hoje) return;
+    const ref='painel-'+a.id; if(refs.has(ref)) return;
+    const cliente=cliDaPasta[a.cliente]||'';
+    novos.push({titulo:(a.tipo||'Prazo')+' · '+(a.descricao||'')+(cliente?' · '+cliente:'')+(a.processo?' · '+a.processo:''),data:a.data,hora:a.hora||'09:00',
+      tipo:/audi/i.test(a.tipo||'')?'audiencia':'prazo',cliente:cliente,local:'',
+      obs:(a.estimado?'Prazo estimado pelo painel. CONFERIR.\n':'')+(a.obs||'')+'\n[ref:'+ref+']'});
+    refs.add(ref);
+  });
+  for(const n of novos){
+    const ev={id:genId(),googleId:'',...n};
+    try{ ev.googleId=(await addCalendar(ev))||''; }catch(e){}
+    db.eventos.push(ev);
+  }
+  return novos.length;
+}
+async function sincronizarPastasPC(silencioso){
+  if(!window._painelLocal||_sincRodando) return;
+  if(!sheetId||!gToken){ if(!silencioso) toast('Conecte sua conta Google primeiro.','err'); return; }
+  _sincRodando=true;
+  try{
+    if(!silencioso){ showLoading('Lendo as pastas do PC...'); await carregarDados(); }  // parte da planilha mais recente
+    const E=await (await fetch('/api/estado',{cache:'no-store'})).json();
+    const pastas=((E.dados&&E.dados.clientes)||[]).filter(function(c){ return c.existe!==false; });
+    const ands=E.andamentos||{};
+    const porNome={};
+    db.clientes.forEach(function(c){ porNome[_normNome(c.nome)]=c; });
+    const procs={};
+    db.processos.forEach(function(p){ const d=_digitos(p.numero); if(d) procs[d]=p; });
+    let novosCli=0, novosProc=0;
+    pastas.forEach(function(pc){
+      const nome=String(pc.nome||pc.pasta).trim(); if(!nome) return;
+      // "Fulano - CASO X" usa o cliente "Fulano", se ele já existir
+      let cli=porNome[_normNome(nome)]||porNome[_normNome(nome.split(' - ')[0])];
+      if(!cli){
+        cli={id:genId(),nome:nome,status:'ativo',obs:'Criado a partir da pasta do PC: '+pc.pasta};
+        db.clientes.push(cli); porNome[_normNome(nome)]=cli; novosCli++;
+      }
+      (pc.processos||[]).forEach(function(pr){
+        if(pr.ativo===false||pr.sugerido) return;
+        const d=_digitos(pr.numero); if(d.length!==20||procs[d]) return;
+        const info=(ands[pr.numero]&&ands[pr.numero].info)||{};
+        const np={id:genId(),numero:pr.numero,assunto:pr.descricao||info.assuntos||info.classe||'',cliente:cli.nome,
+                  vara:info.orgao||'',status:'andamento',obs:'Vindo da pasta do PC: '+pc.pasta+(pr.subpasta?' / '+pr.subpasta:'')};
+        db.processos.push(np); procs[d]=np; novosProc++;
+      });
+    });
+    const novosEv=await _agendaDasPastas(E,pastas,porNome);
+    const novasInt=await _intimacoesDoDJEN(E,pastas,porNome);
+    if(novasInt){ atualizarDashIntimacoes(db.intimacoes); if(cur==='intimacoes') renderListaIntimacoes(db.intimacoes); }
+    if(novosCli||novosProc||novosEv||novasInt){
+      salvarLocal(); renderAll(); if(cur==='agenda') renderAgenda();
+      if(novosCli) await salvarClientes();
+      if(novosProc) await salvarProcessos();
+      if(novosEv) await salvarEventos();
+      toast('Pastas do PC: '+novosCli+' cliente(s), '+novosProc+' processo(s), '+novasInt+' intimação(ões) e '+novosEv+' compromisso(s) na agenda.','ok');
+    }else if(!silencioso){
+      toast('Tudo em dia: todas as pastas do PC já estão no CRM.','ok');
+    }
+  }catch(e){ if(!silencioso) toast('Erro ao puxar das pastas: '+e.message,'err'); }
+  finally{ _sincRodando=false; if(!silencioso) hideLoading(); }
+}
 
 function initPWA(){
   // Manifest dinâmico inline
