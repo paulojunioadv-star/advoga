@@ -393,6 +393,7 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
       <div class="ni" id="nav-acessos" style="display:none" onclick="go('acessos',this)"><i class="ti ti-shield-check"></i> Gerenciar Acessos</div>
       <div class="ni" onclick="abrirAssistenteIA()" id="nav-ia" style="color:var(--purple-text)"><i class="ti ti-robot"></i> Assistente IA <span class="premium-lock" style="margin-left:auto;font-size:9px"><i class="ti ti-sparkles"></i></span></div>
       <div class="ni" id="nav-intimacoes" onclick="go('intimacoes',this)"><i class="ti ti-bell-ringing"></i> Intimações <span class="badge br" id="badge-intim" style="margin-left:auto;font-size:10px;display:none"></span></div>
+      <div class="ni" id="nav-local" style="display:none" onclick="go('local',this)"><i class="ti ti-folders"></i> Pastas do PC</div>
       <div class="ni" onclick="go('configuracoes',this)"><i class="ti ti-settings"></i> Configurações</div>
     </div>
     <div class="theme-switch">
@@ -837,6 +838,11 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
 </div>
 
 <!-- CONFIGURAÇÕES -->
+<!-- PASTAS DO PC (só aparece quando o site é aberto pelo painel local, ABRIR_PAINEL.bat) -->
+<div class="panel" id="p-local">
+  <iframe id="local-frame" title="Pastas do PC" src="about:blank" style="width:100%;height:calc(100vh - 110px);border:1px solid var(--border);border-radius:var(--rl);background:var(--bg2)"></iframe>
+</div>
+
 <div class="panel" id="p-configuracoes">
   <div class="cfg-s"><div class="cfg-t"><i class="ti ti-user-circle"></i> Dados do advogado</div>
     <div class="fgrid"><div class="fg"><label class="fl">Nome completo *</label><input class="fi" id="cfg-nome" placeholder="Dr. João Silva"></div><div class="fg"><label class="fl">OAB *</label><input class="fi" id="cfg-oab" placeholder="OAB/GO nº 00.000"></div></div>
@@ -1393,7 +1399,7 @@ function exportarConfig(){
 }
 
 // ══ NAVEGAÇÃO ══
-const TITLES={dashboard:'Dashboard',acessos:'Gerenciar Acessos',clientes:'Clientes',processos:'Processos',tarefas:'Tarefas',agenda:'Agenda',financeiro:'Financeiro',leads:'Kanban Jurídico',drive:'Google Drive',documentos:'Documentos',pdf:'Ferramentas PDF',assinatura:'Assinatura Digital',intimacoes:'Intimações — DJEN',configuracoes:'Configurações'};
+const TITLES={dashboard:'Dashboard',acessos:'Gerenciar Acessos',clientes:'Clientes',processos:'Processos',tarefas:'Tarefas',agenda:'Agenda',financeiro:'Financeiro',leads:'Kanban Jurídico',drive:'Google Drive',documentos:'Documentos',pdf:'Ferramentas PDF',assinatura:'Assinatura Digital',intimacoes:'Intimações — DJEN',local:'Pastas do PC (DJEN e DataJud)',configuracoes:'Configurações'};
 let cur='dashboard';
 
 function go(id,el){
@@ -1412,6 +1418,7 @@ function go(id,el){
   if(id==='assinatura')   { if(db.clientes.length===0&&gToken){carregarDados().then(function(){renderAssinatura();});}else{renderAssinatura();} }
   if(id==='configuracoes')carregarConfig();
   if(id==='intimacoes')   renderIntimacoes();
+  if(id==='local'){ const f=g('local-frame'); if(f&&f.src.indexOf('/painel')<0) f.src='/painel'; }
   renderAll();
 }
 
@@ -2527,6 +2534,14 @@ function validarCPF(input){
 // ══════════════════════════════════════════════
 // 1. PWA — Service Worker + Manifest dinâmico
 // ══════════════════════════════════════════════
+// ══ PAINEL LOCAL ══
+// Quando o site é aberto pelo ABRIR_PAINEL.bat (http://127.0.0.1:8765), o painel.py responde em /api/estado
+// e a aba "Pastas do PC" aparece. No site online essa verificação nem roda, e os dados dos clientes nunca saem do PC.
+(function detectarPainelLocal(){
+  if(!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  fetch('/api/estado',{cache:'no-store'}).then(function(r){ if(r.ok){ const n=g('nav-local'); if(n) n.style.display='flex'; } }).catch(function(){});
+})();
+
 function initPWA(){
   // Manifest dinâmico inline
   const manifest={
