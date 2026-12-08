@@ -2553,6 +2553,19 @@ function validarCPF(input){
 function _normNome(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
 function _digitos(t){ return String(t||'').replace(/\D/g,''); }
 let _sincRodando=false;
+function _caixaAlta(t){ t=String(t||''); return /[A-ZÀ-Ý]{3}/.test(t)&&t===t.toUpperCase(); }
+function _nomeProprio(t){
+  const minusc=['da','de','do','das','dos','e','di','du'], siglas=['ltda','me','epp','eireli','s/a','sa'];
+  return String(t).toLowerCase().replace(/\s+/g,' ').trim().split(' ').map(function(w,i){
+    if(i>0&&minusc.indexOf(w)>=0) return w;
+    if(siglas.indexOf(w)>=0) return w==='ltda'?'Ltda':w.toUpperCase();
+    return w.split('-').map(function(p){ return p.charAt(0).toUpperCase()+p.slice(1); }).join('-');
+  }).join(' ');
+}
+function _renomearCliente(antigo,novo,mudouTab){
+  const tabs={processos:'Processos',tarefas:'Tarefas',financeiro:'Financeiro',eventos:'Eventos',kbProc:'KbProc',kbPrazos:'KbPrazos'};
+  Object.keys(tabs).forEach(function(t){ (db[t]||[]).forEach(function(x){ if(x.cliente===antigo){ x.cliente=novo; mudouTab.add(tabs[t]); } }); });
+}
 function _iso(d){ return d.toISOString().slice(0,10); }
 function _diaUtil(iso){ const d=new Date(iso+'T12:00:00Z').getUTCDay(); return d!==0&&d!==6&&!isFeriado(iso); }
 function _proxUtil(iso){ let d=new Date(iso+'T12:00:00Z'); do{ d.setUTCDate(d.getUTCDate()+1); }while(!_diaUtil(_iso(d))); return _iso(d); }
@@ -2637,11 +2650,29 @@ async function sincronizarPastasPC(silencioso){
     const E=await (await fetch('/api/estado',{cache:'no-store'})).json();
     const pastas=((E.dados&&E.dados.clientes)||[]).filter(function(c){ return c.existe!==false; });
     const ands=E.andamentos||{};
-    const porNome={};
-    db.clientes.forEach(function(c){ porNome[_normNome(c.nome)]=c; });
+    let porNome={};
     const procs={};
     db.processos.forEach(function(p){ const d=_digitos(p.numero); if(d) procs[d]=p; });
-    let novosCli=0, novosProc=0;
+    let novosCli=0, novosProc=0, alterados=0;
+    const mudouTab=new Set();
+    // 1) nomes: a pasta manda. Nome igual ao da pasta (sem contar acento/maiúscula) é corrigido para o da pasta;
+    //    nome todo em CAIXA ALTA sem pasta vira "Nome Próprio". Processos, agenda etc. acompanham a troca.
+    const nomePasta={};
+    pastas.forEach(function(pc){ const n=String(pc.nome||pc.pasta).trim(); if(n&&!/ - /.test(n)) nomePasta[_normNome(n)]=n; });
+    db.clientes.forEach(function(c){
+      const novo=nomePasta[_normNome(c.nome)]||(_caixaAlta(c.nome)?_nomeProprio(c.nome):null);
+      if(novo&&novo!==c.nome){ _renomearCliente(c.nome,novo,mudouTab); c.nome=novo; alterados++; mudouTab.add('Clientes'); }
+    });
+    // 2) cliente criado por uma pasta que deixou de existir (ex.: pasta juntada com outra) e sem nada ligado a ele sai do CRM
+    const existentes=new Set(pastas.map(function(pc){ return pc.pasta; }));
+    db.clientes=db.clientes.filter(function(c){
+      const m=String(c.obs||'').match(/^Criado a partir da pasta do PC: (.+)$/);
+      if(!m||existentes.has(m[1])) return true;
+      const usado=['processos','tarefas','financeiro','eventos','kbProc','kbPrazos'].some(function(t){ return (db[t]||[]).some(function(x){ return x.cliente===c.nome; }); });
+      if(usado) return true;
+      alterados++; mudouTab.add('Clientes'); return false;
+    });
+    porNome={}; db.clientes.forEach(function(c){ porNome[_normNome(c.nome)]=c; });
     pastas.forEach(function(pc){
       const nome=String(pc.nome||pc.pasta).trim(); if(!nome) return;
       // "Fulano - CASO X" usa o cliente "Fulano", se ele já existir
@@ -2650,24 +2681,30 @@ async function sincronizarPastasPC(silencioso){
         cli={id:genId(),nome:nome,status:'ativo',obs:'Criado a partir da pasta do PC: '+pc.pasta};
         db.clientes.push(cli); porNome[_normNome(nome)]=cli; novosCli++;
       }
+      // 3) WhatsApp achado nos documentos da pasta preenche o telefone, se estiver vazio
+      if(pc.telefone&&!cli.telefone){ cli.telefone=pc.telefone; alterados++; mudouTab.add('Clientes'); }
       (pc.processos||[]).forEach(function(pr){
         if(pr.ativo===false||pr.sugerido) return;
-        const d=_digitos(pr.numero); if(d.length!==20||procs[d]) return;
+        const adm=pr.tipo==='administrativo';
+        const d=_digitos(pr.numero); if((!adm&&d.length!==20)||(adm&&d.length<6)||procs[d]) return;
         const info=(ands[pr.numero]&&ands[pr.numero].info)||{};
         const np={id:genId(),numero:pr.numero,assunto:pr.descricao||info.assuntos||info.classe||'',cliente:cli.nome,
-                  vara:info.orgao||'',status:'andamento',obs:'Vindo da pasta do PC: '+pc.pasta+(pr.subpasta?' / '+pr.subpasta:'')};
+                  vara:adm?'Administrativo (INSS)':(info.orgao||''),status:'andamento',area:adm?'Previdenciário':'',
+                  obs:'Vindo da pasta do PC: '+pc.pasta+(pr.subpasta?' / '+pr.subpasta:'')};
         db.processos.push(np); procs[d]=np; novosProc++;
       });
     });
     const novosEv=await _agendaDasPastas(E,pastas,porNome);
     const novasInt=await _intimacoesDoDJEN(E,pastas,porNome);
     if(novasInt){ atualizarDashIntimacoes(db.intimacoes); if(cur==='intimacoes') renderListaIntimacoes(db.intimacoes); }
-    if(novosCli||novosProc||novosEv||novasInt){
+    if(novosCli||novosProc||novosEv||novasInt||alterados){
       salvarLocal(); renderAll(); if(cur==='agenda') renderAgenda();
-      if(novosCli) await salvarClientes();
-      if(novosProc) await salvarProcessos();
+      if(novosCli||mudouTab.has('Clientes')) await salvarClientes();
+      if(novosProc||mudouTab.has('Processos')) await salvarProcessos();
+      for(const t of ['Tarefas','Financeiro','KbProc','KbPrazos']) if(mudouTab.has(t)) await salvarAba(t,db[ABA_DB[t]]);
+      if(mudouTab.has('Eventos')&&!novosEv) await salvarEventos();
       if(novosEv) await salvarEventos();
-      toast('Pastas do PC: '+novosCli+' cliente(s), '+novosProc+' processo(s), '+novasInt+' intimação(ões) e '+novosEv+' compromisso(s) na agenda.','ok');
+      toast('Pastas do PC: '+novosCli+' cliente(s) novo(s), '+alterados+' cadastro(s) ajustado(s), '+novosProc+' processo(s), '+novasInt+' intimação(ões) e '+novosEv+' compromisso(s) na agenda.','ok');
     }else if(!silencioso){
       toast('Tudo em dia: todas as pastas do PC já estão no CRM.','ok');
     }
