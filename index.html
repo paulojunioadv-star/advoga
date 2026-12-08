@@ -1477,7 +1477,7 @@ function renderDash(){
 
 function renderClientes(){
   if(typeof renderLimitBar==='function') renderLimitBar('cli-limit-bar','clientes','Clientes');
-  const rows=db.clientes.map(function(c){
+  const rows=db.clientes.slice().sort(function(a,b){ return String(a.nome||'').localeCompare(String(b.nome||''),'pt',{sensitivity:'base'}); }).map(function(c){
     var tel=c.telefone||'';
     var waNum=tel.replace(/\D/g,'');
     var telCell=tel
@@ -2553,6 +2553,13 @@ function validarCPF(input){
 function _normNome(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
 function _digitos(t){ return String(t||'').replace(/\D/g,''); }
 let _sincRodando=false;
+function _quaseIgual(a,b){
+  if(a===b) return true; if(Math.abs(a.length-b.length)>1) return false;
+  let i=0,j=0,dif=0;
+  while(i<a.length&&j<b.length){ if(a[i]===b[j]){i++;j++;continue;} if(++dif>1) return false;
+    if(a.length>b.length) i++; else if(b.length>a.length) j++; else {i++;j++;} }
+  return dif+(a.length-i)+(b.length-j)<=1;
+}
 function _caixaAlta(t){ t=String(t||''); return /[A-ZÀ-Ý]{3}/.test(t)&&t===t.toUpperCase(); }
 function _nomeProprio(t){
   const minusc=['da','de','do','das','dos','e','di','du'], siglas=['ltda','me','epp','eireli','s/a','sa'];
@@ -2694,6 +2701,21 @@ async function sincronizarPastasPC(silencioso){
         db.processos.push(np); procs[d]=np; novosProc++;
       });
     });
+    // 2b) cadastro só com o primeiro nome e sem pasta (ex.: "Yasmin") é juntado ao cadastro completo de quem tem pasta,
+    //     quando só um cliente com pasta tem esse primeiro nome (aceita 1 letra de diferença: Yasmin/Yasmim)
+    const completos=pastas.map(function(pc){ return String(pc.nome||pc.pasta).trim(); }).filter(function(n){ return n&&!/ - /.test(n); });
+    db.clientes.slice().forEach(function(c){
+      const n=_normNome(c.nome); if(!n||n.indexOf(' ')>=0||nomePasta[n]) return;
+      const alvos=completos.filter(function(f){ const p=_normNome(f).split(' '); return p.length>1&&_quaseIgual(p[0],n); });
+      if(alvos.length!==1) return;
+      const alvo=db.clientes.find(function(x){ return _normNome(x.nome)===_normNome(alvos[0]); });
+      if(!alvo||alvo===c) return;
+      Object.keys(c).forEach(function(k){ if(k!=='id'&&k!=='nome'&&c[k]&&!alvo[k]) alvo[k]=c[k]; });
+      _renomearCliente(c.nome,alvo.nome,mudouTab);
+      db.clientes=db.clientes.filter(function(x){ return x!==c; });
+      alterados++; mudouTab.add('Clientes');
+    });
+    porNome={}; db.clientes.forEach(function(c){ porNome[_normNome(c.nome)]=c; });
     const novosEv=await _agendaDasPastas(E,pastas,porNome);
     const novasInt=await _intimacoesDoDJEN(E,pastas,porNome);
     if(novasInt){ atualizarDashIntimacoes(db.intimacoes); if(cur==='intimacoes') renderListaIntimacoes(db.intimacoes); }
