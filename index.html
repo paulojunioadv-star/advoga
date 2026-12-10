@@ -2500,7 +2500,7 @@ function editItem(tipo,id){
 
 async function delItem(col,id,fn){
   if(!confirm('Confirmar exclusão?'))return;
-  if(col==='financeiro'&&gToken){const f=db.financeiro.find(x=>x.id===id); if(f&&f.googleId){try{await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events/'+f.googleId,{method:'DELETE',headers:{Authorization:'Bearer '+gToken}});}catch(e){}}}
+  if((col==='financeiro'||col==='eventos')&&gToken){const f=db[col].find(x=>x.id===id); if(f&&f.googleId){try{await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events/'+f.googleId,{method:'DELETE',headers:{Authorization:'Bearer '+gToken}});}catch(e){}}}
   db[col]=db[col].filter(x=>x.id!==id);
   await salvar(fn); renderAll(); if(cur==='agenda')renderAgenda(); toast('Excluído.','ok');
 }
