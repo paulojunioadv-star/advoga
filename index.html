@@ -2136,7 +2136,7 @@ function openModal(tipo,obj,_,data){
   g('overlay').classList.add('open');
   setTimeout(()=>{ const fi=g('modal-b').querySelector('input,select,textarea'); if(fi)fi.focus(); },50);
 }
-function closeModal(){ g('overlay').classList.remove('open'); mEditId=null; window._modalDate=''; _modalAcesso=false; const sb=g('modal-save-btn'); if(sb)sb.onclick=saveModal; }
+function closeModal(){ g('overlay').classList.remove('open'); mEditId=null; window._modalDate=''; _modalAcesso=false; const sb=g('modal-save-btn'); if(sb){sb.onclick=saveModal;sb.style.display='';} }
 function closeModalOut(e){ if(e.target===g('overlay'))closeModal(); }
 
 
@@ -2205,12 +2205,76 @@ function trechosPagamento(t){
   const r=ls.filter((_,i)=>keep.has(i)).join(' ');
   return (r||t).slice(0,12000);
 }
+// --- Pasta CLIENTES (File System Access API) ---
+function _idb(){return new Promise((ok,er)=>{const r=indexedDB.open('advoga_fs',1);r.onupgradeneeded=()=>r.result.createObjectStore('h');r.onsuccess=()=>ok(r.result);r.onerror=()=>er(r.error);});}
+async function _idbGet(k){try{const d=await _idb();return await new Promise(ok=>{const q=d.transaction('h').objectStore('h').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null);});}catch(e){return null;}}
+async function _idbSet(k,v){try{const d=await _idb();d.transaction('h','readwrite').objectStore('h').put(v,k);}catch(e){}}
+const _norm=t=>(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+async function obterPastaClientes(forcarNova){
+  let h=forcarNova?null:await _idbGet('clientes');
+  if(h){
+    let perm=await h.queryPermission({mode:'read'});
+    if(perm!=='granted'){try{perm=await h.requestPermission({mode:'read'});}catch(e){perm='denied';}}
+    if(perm==='granted')return h;
+  }
+  h=await window.showDirectoryPicker({mode:'read'}); await _idbSet('clientes',h); return h;
+}
+async function achaPastaCliente(root,nome){
+  const alvo=_norm(nome), pal=alvo.split(' ').filter(x=>x.length>2); let melhor=null,pts=0;
+  for await(const [n,hd] of root.entries()){
+    if(hd.kind!=='directory'||n.startsWith('_'))continue;
+    const nn=_norm(n); let p=0;
+    if(nn===alvo)p=100; else if(nn.includes(alvo)||alvo.includes(nn))p=50; else p=pal.filter(w=>nn.includes(w)).length*10;
+    if(p>pts){pts=p;melhor=hd;}
+  }
+  return pts>=20?melhor:null;
+}
+async function varrerContratos(dir,prefixo,prof,out){
+  if(prof>4)return;
+  for await(const [n,hd] of dir.entries()){
+    if(hd.kind==='directory'){await varrerContratos(hd,prefixo+n+'/',prof+1,out);continue;}
+    const l=n.toLowerCase();
+    if(!l.includes('contrato')||n.startsWith('.~lock')||n.startsWith('~$'))continue;
+    if(!/\.(pdf|docx|txt)$/.test(l))continue;
+    out.push({nome:n,caminho:prefixo+n,handle:hd,assinado:/assinad/.test(l)});
+  }
+}
+let _contratosAchados=[];
 function abrirLerContrato(){
   if(!cfg.claudeKey){toast('Configure a chave Groq em Configurações → Groq IA.','err');return;}
-  g('contrato-file').value=''; g('contrato-file').click();
+  if(!window.showDirectoryPicker){g('contrato-file').value='';g('contrato-file').click();return;}
+  modalType='contrato-busca'; mEditId=null; g('modal-t').textContent='Ler contrato do cliente';
+  g('modal-b').innerHTML=`<div class="fg"><label class="fl">Cliente</label><select class="fi" id="cb-cli"><option value="">—</option>${db.clientes.map(c=>`<option>${c.nome}</option>`).join('')}</select></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button type="button" class="btn btn-p" onclick="buscarContratosCliente()"><i class="ti ti-search"></i> Buscar contrato na pasta</button><button type="button" class="btn" onclick="g('contrato-file').value='';g('contrato-file').click()"><i class="ti ti-file"></i> Escolher arquivo</button></div>
+  <div style="font-size:11px;color:var(--text3);margin-bottom:8px">Procura na pasta CLIENTES arquivos com "contrato" no nome (PDF, DOCX ou TXT), inclusive dentro das subpastas de processo. <a href="#" onclick="trocarPastaClientes();return false">Trocar pasta CLIENTES</a></div>
+  <div id="cb-res"></div>`;
+  const sb=g('modal-save-btn'); if(sb)sb.style.display='none';
+  g('overlay').classList.add('open');
+}
+async function trocarPastaClientes(){try{await obterPastaClientes(true);toast('Pasta CLIENTES atualizada.','ok');}catch(e){}}
+async function buscarContratosCliente(){
+  const nome=g('cb-cli').value; if(!nome){toast('Escolha o cliente.','err');return;}
+  const res=g('cb-res'); res.innerHTML='<div style="font-size:12px">Procurando...</div>';
+  try{
+    const root=await obterPastaClientes(false);
+    const pc=await achaPastaCliente(root,nome);
+    if(!pc){res.innerHTML='<div style="font-size:12px;color:var(--red-text)">Não achei a pasta de "'+nome.replace(/[<>&]/g,'')+'" dentro da pasta escolhida. Confira se escolheu a pasta CLIENTES e se o nome é parecido.</div>';return;}
+    const out=[]; await varrerContratos(pc,'',0,out);
+    out.sort((a,b)=>(b.assinado-a.assinado)||a.nome.localeCompare(b.nome));
+    _contratosAchados=out;
+    res.innerHTML=out.length?out.map((c,i)=>`<button type="button" class="btn" style="display:block;width:100%;text-align:left;margin-bottom:6px" data-ci="${i}" onclick="lerContratoAchado(this.dataset.ci)"><i class="ti ti-file-text"></i> ${c.caminho.replace(/[<>&]/g,'')}${c.assinado?' <span class="badge bg">assinado</span>':''}</button>`).join(''):'<div style="font-size:12px">Nenhum arquivo com "contrato" no nome nessa pasta.</div>';
+  }catch(e){res.innerHTML='<div style="font-size:12px;color:var(--red-text)">'+(e.name==='AbortError'?'Seleção de pasta cancelada.':'Erro: '+e.message.replace(/[<>&]/g,''))+'</div>';}
+}
+async function lerContratoAchado(i){
+  const c=_contratosAchados[parseInt(i)]; if(!c)return;
+  const cli=g('cb-cli')?g('cb-cli').value:'';
+  try{await processarContrato(await c.handle.getFile(),cli);}catch(e){toast('Erro: '+e.message,'err');}
 }
 async function lerContratoArquivo(inp){
   const file=inp.files[0]; if(!file)return;
+  await processarContrato(file,g('cb-cli')?g('cb-cli').value:'');
+}
+async function processarContrato(file,clientePre){
   showLoading('Lendo o contrato...');
   try{
     const txt=await extrairTextoContrato(file);
@@ -2219,14 +2283,14 @@ async function lerContratoArquivo(inp){
     const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.claudeKey},body:JSON.stringify({model:'llama-3.3-70b-versatile',messages:[{role:'user',content:prompt}],temperature:0,response_format:{type:'json_object'}})});
     const d=await r.json(); if(d.error)throw new Error(d.error.message||'Erro Groq');
     const j=JSON.parse(d.choices[0].message.content);
-    hideLoading(); mostrarConfirmaContrato(j,file.name);
+    hideLoading(); mostrarConfirmaContrato(j,file.name,clientePre);
   }catch(e){hideLoading();toast('Erro: '+e.message,'err');}
 }
-function mostrarConfirmaContrato(j,fname){
+function mostrarConfirmaContrato(j,fname,clientePre){
   modalType='contrato'; mEditId=null; g('modal-t').textContent='Confirmar parcelas do contrato';
   const ps=(j.parcelas||[]).map(p=>({data:p.data||'',valor:(parseFloat(p.valor)||0).toFixed(2)}));
   const nomeC=(j.cliente||'').toLowerCase();
-  const sel=db.clientes.find(c=>nomeC&&(c.nome.toLowerCase().includes(nomeC)||nomeC.includes(c.nome.toLowerCase())));
+  const sel=db.clientes.find(c=>clientePre?c.nome===clientePre:nomeC&&(c.nome.toLowerCase().includes(nomeC)||nomeC.includes(c.nome.toLowerCase())));
   g('modal-b').innerHTML=`<div style="background:var(--amber-bg);color:var(--amber-text);border-radius:var(--r);padding:10px 12px;font-size:12px;margin-bottom:10px"><i class="ti ti-alert-triangle"></i> Leitura automática por IA do arquivo <b>${fname.replace(/[<>&]/g,'')}</b>. <b>Confira valores e datas</b> antes de salvar. Trechos de pagamento do contrato foram enviados à Groq.</div>
   <div class="fg"><label class="fl">Descrição</label><input class="fi" id="ct-desc" value="${(j.descricao||'Honorários').replace(/"/g,'&quot;')}"></div>
   <div class="fg"><label class="fl">Cliente</label><select class="fi" id="ct-cli"><option value="">—</option>${db.clientes.map(c=>`<option ${sel&&sel.id===c.id?'selected':''}>${c.nome}</option>`).join('')}</select></div>
@@ -2234,7 +2298,7 @@ function mostrarConfirmaContrato(j,fname){
   ${j.observacao?`<div style="font-size:12px;color:var(--text3);margin:6px 0">Obs. da IA: ${String(j.observacao).replace(/[<>&]/g,'')}</div>`:''}
   <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:8px;cursor:pointer"><input type="checkbox" id="ct-ag" checked> Lançar vencimentos na Agenda</label>`;
   if(ps.length)renderParcelasEdit(ps,'ct-list');
-  const sb=g('modal-save-btn'); sb.onclick=confirmarParcelasContrato;
+  const sb=g('modal-save-btn'); sb.style.display=''; sb.onclick=confirmarParcelasContrato;
   g('overlay').classList.add('open');
 }
 async function confirmarParcelasContrato(){
