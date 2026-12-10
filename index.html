@@ -1331,6 +1331,8 @@ async function salvarAba(aba,dados){
   if(!sheetId||!gToken)return;
   const hdr=ABA_KEYS[aba];
   await sheetsReq('PUT','/'+sheetId+'/values/'+encodeURIComponent(aba)+'!A1?valueInputOption=RAW',{values:[hdr,...dados.map(d=>hdr.map(h=>d[h]||''))]});
+  // apaga linhas antigas que sobraram abaixo (senão itens excluídos voltam ao recarregar)
+  try{ await sheetsReq('POST','/'+sheetId+'/values/'+encodeURIComponent(aba+'!A'+(dados.length+2)+':Z10000')+':clear',{}); }catch(e){ console.warn('clear',e); }
 }
 
 async function salvarClientes()  { await salvarAba('Clientes',  db.clientes); }
