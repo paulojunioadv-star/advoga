@@ -337,7 +337,6 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Organiza CRM">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdn.emailjs.com/sdk/4.3.3/email.min.js"></script>
 </head>
 <body>
 
@@ -388,7 +387,6 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
       <div class="ni" onclick="go('leads',this)"><i class="ti ti-layout-kanban"></i> Kanban Jurídico</div>
       <div class="ni" onclick="go('drive',this)"><i class="ti ti-brand-google-drive"></i> Google Drive</div>
       <div class="ni" onclick="go('documentos',this)"><i class="ti ti-file-text"></i> Documentos</div>
-      <div class="ni" onclick="go('assinatura',this)"><i class="ti ti-writing-sign"></i> Assinatura Digital</div>
       <div class="ni" onclick="go('pdf',this)"><i class="ti ti-file-zip"></i> Ferramentas PDF</div>
       <div class="ni" id="nav-acessos" style="display:none" onclick="go('acessos',this)"><i class="ti ti-shield-check"></i> Gerenciar Acessos</div>
       <div class="ni" onclick="abrirAssistenteIA()" id="nav-ia" style="color:var(--purple-text)"><i class="ti ti-robot"></i> Assistente IA <span class="premium-lock" style="margin-left:auto;font-size:9px"><i class="ti ti-sparkles"></i></span></div>
@@ -491,7 +489,7 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
       <div style="text-align:center;padding:12px;background:var(--blue-bg);border-radius:var(--r)"><div style="font-size:11px;color:var(--blue-text);font-weight:600;margin-bottom:4px">TOTAL</div><div style="font-size:22px;font-weight:700;color:var(--blue-text)" id="f-tot">R$0</div></div>
     </div>
   </div>
-  <div class="card"><div class="ch"><span class="ct">Lançamentos</span><button class="btn btn-p" onclick="openModal('financeiro')"><i class="ti ti-plus"></i> Novo</button></div><div class="tbl-wrap"><table><thead><tr><th>Descrição</th><th>Cliente</th><th>Valor</th><th>Vencimento</th><th>Status</th><th>Ações</th></tr></thead><tbody id="fin-body"></tbody></table></div></div>
+  <div class="card"><div class="ch"><span class="ct">Lançamentos</span><div style="display:flex;gap:8px"><button class="btn" onclick="abrirLerContrato()"><i class="ti ti-file-search"></i> Ler contrato (IA)</button><button class="btn btn-p" onclick="openModal('financeiro')"><i class="ti ti-plus"></i> Novo</button></div></div><input type="file" id="contrato-file" accept=".pdf,.docx,.txt" style="display:none" onchange="lerContratoArquivo(this)"><div class="tbl-wrap"><table><thead><tr><th>Descrição</th><th>Cliente</th><th>Valor</th><th>Vencimento</th><th>Status</th><th>Ações</th></tr></thead><tbody id="fin-body"></tbody></table></div></div>
 </div>
 
 <!-- LEADS -->
@@ -862,16 +860,6 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
     <div class="fgrid"><div class="fg"><label class="fl">Public Key</label><input class="fi" id="cfg-pdf-pub" placeholder="project_public_..."></div><div class="fg"><label class="fl">Secret Key</label><input class="fi" id="cfg-pdf-sec" placeholder="secret_key_..." type="password"></div></div>
     <div style="font-size:11px;color:var(--text3)"><i class="ti ti-shield-lock"></i> Chaves salvas apenas no seu navegador.</div>
   </div>
-  <div class="cfg-s"><div class="cfg-t"><i class="ti ti-mail"></i> EmailJS — E-mail automático</div>
-    <div style="background:var(--blue-bg);border-radius:var(--r);padding:12px 14px;margin-bottom:14px;font-size:12px;color:var(--blue-text)"><i class="ti ti-info-circle"></i> Crie conta gratuita em <a href="https://emailjs.com" target="_blank" style="color:var(--blue);font-weight:600">emailjs.com</a> → Account → API Keys. Plano gratuito: 200 e-mails/mês.</div>
-    <div class="fgrid"><div class="fg"><label class="fl">Service ID</label><input class="fi" id="cfg-ejs-service" placeholder="service_xxxxxxx"></div><div class="fg"><label class="fl">Public Key</label><input class="fi" id="cfg-ejs-key" placeholder="xxxxxxxxxxxxxx" type="password"></div></div>
-    <div class="fgrid"><div class="fg"><label class="fl">Template — Cobrança</label><input class="fi" id="cfg-ejs-tpl-cob" placeholder="template_xxxxxxx"></div><div class="fg"><label class="fl">Template — Lembrete</label><input class="fi" id="cfg-ejs-tpl-lem" placeholder="template_xxxxxxx"></div></div>
-  </div>
-  <div class="cfg-s"><div class="cfg-t"><i class="ti ti-writing-sign"></i> Autentique — Assinatura Digital</div>
-    <div style="background:var(--blue-bg);border-radius:var(--r);padding:12px 14px;margin-bottom:14px;font-size:12px;color:var(--blue-text)"><i class="ti ti-info-circle"></i> Acesse <a href="https://autentique.com.br" target="_blank" style="color:var(--blue);font-weight:600">autentique.com.br</a> → Configurações → Integrações → Copie seu token de API.</div>
-    <div class="fg"><label class="fl">Token de API</label><input class="fi" id="cfg-autentique" placeholder="seu-token-aqui" type="password"></div>
-    <div class="fg"><label class="fl">URL do Proxy PHP <span style="font-size:10px;color:var(--text3)">(opcional — necessário para GitHub Pages)</span></label><input class="fi" id="cfg-autentique-proxy" placeholder="https://organizacrm.online/autentique-proxy.php"></div>
-  </div>
   <div class="cfg-s"><div class="cfg-t"><i class="ti ti-robot"></i> Groq IA — Assistente Jurídico (Gratuito)</div>
     <div style="background:var(--green-bg);border-radius:var(--r);padding:12px 14px;margin-bottom:14px;font-size:12px;color:var(--green-text)"><i class="ti ti-check"></i> <strong>100% gratuito!</strong> Acesse <a href="https://console.groq.com/keys" target="_blank" style="color:var(--green);font-weight:600">console.groq.com/keys</a> → faça login com Google → "Create API Key" → cole aqui. Sem cartão, sem faturamento.</div>
     <div class="fg"><label class="fl">Groq API Key</label><input class="fi" id="cfg-claude-key" placeholder="gsk_..." type="password"></div>
@@ -943,7 +931,7 @@ let gToken='', gUser='', sheetId='', MASTER_SHEET_ID='';
 let modalType='', mEditId=null, _modalAcesso=false, _saving=false;
 let calYear=new Date().getFullYear(), calMonth=new Date().getMonth();
 let tipoDocAtual='padrao', pdfArquivo=null, mergeArquivos=[];
-let cfg={nome:'',oab:'',nac:'brasileiro(a)',civil:'solteiro(a)',end:'',cidade:'',uf:'GO',cep:'',wpp:'',email:'',site:'',honor:'30',foro:'',pdfPub:'',pdfSec:'',claudeKey:'',oabIntim:'',ufIntim:'GO',emailIntim:''};
+let cfg={nome:'Paulo Junio de Oliveira',oab:'OAB/GO 77.731',nac:'brasileiro(a)',civil:'solteiro(a)',end:'Avenida das Caraíbas, Quadra 44, Lote 32, Conjunto Residencial Marise',cidade:'Trindade',uf:'GO',cep:'75.391-856',wpp:'',email:'paulojunio.adv@gmail.com',site:'',honor:'30',foro:'',pdfPub:'',pdfSec:'',claudeKey:'',oabIntim:'77731',ufIntim:'GO',emailIntim:'paulojunio.adv@gmail.com'};
 let db={clientes:[],processos:[],tarefas:[],financeiro:[],leads:[],eventos:[],kbProc:[],kbPrazos:[],advogados:[],intimacoes:[]};
 
 // ══ TEMA (claro / escuro) ══
@@ -1379,12 +1367,16 @@ async function salvar(fn){
 function carregarConfig(){
   const s=localStorage.getItem(LS_CFG);
   if(s)try{cfg={...cfg,...JSON.parse(s)};}catch(e){}
-  ['honor','foro'].forEach(f=>{const el=g('cfg-'+f);if(el)el.value=cfg[f]||'';});
+  if(!cfg.oabIntim)cfg.oabIntim='77731'; if(!cfg.ufIntim)cfg.ufIntim='GO';
+  ['nome', 'oab', 'nac', 'civil', 'end', 'cidade', 'uf', 'cep', 'wpp', 'email', 'site'].concat(['honor','foro']).forEach(f=>{const el=g('cfg-'+f);if(el)el.value=cfg[f]||'';});
   const pub=g('cfg-pdf-pub'); if(pub)pub.value=cfg.pdfPub||'';
   const sec=g('cfg-pdf-sec'); if(sec)sec.value=cfg.pdfSec||'';
   const clk=g('cfg-claude-key'); if(clk)clk.value=cfg.claudeKey||'';
 }
 function salvarConfig(){
+  ['nome', 'oab', 'nac', 'civil', 'end', 'cidade', 'uf', 'cep', 'wpp', 'email', 'site'].forEach(f=>{const el=g('cfg-'+f);if(el)cfg[f]=el.value.trim();});
+  const _om=(cfg.oab||'').match(/\d[\d.]*\d/); if(_om)cfg.oabIntim=_om[0].replace(/\D/g,'');
+  if(cfg.uf)cfg.ufIntim=cfg.uf.toUpperCase();
   cfg.honor=g('cfg-honor')?.value.trim()||'30';
   cfg.foro=g('cfg-foro')?.value.trim()||'';
   cfg.pdfPub=g('cfg-pdf-pub')?.value.trim()||'';
@@ -1416,7 +1408,8 @@ function go(id,el){
   if(id==='pdf')          renderPDF();
   if(id==='acessos')      renderAcessos();
   if(id==='relatorios')   renderRelatorios();
-  if(id==='assinatura')   { if(db.clientes.length===0&&gToken){carregarDados().then(function(){renderAssinatura();});}else{renderAssinatura();} }
+  if(id==='assinatura')   { go('dashboard',null); return; }
+  if(false) { if(db.clientes.length===0&&gToken){carregarDados().then(function(){renderAssinatura();});}else{renderAssinatura();} }
   if(id==='configuracoes')carregarConfig();
   if(id==='intimacoes')   renderIntimacoes();
   if(id==='local'){ const f=g('local-frame'); if(f&&f.src.indexOf('/painel')<0) f.src='/painel'; }
@@ -2104,7 +2097,15 @@ const modalForms={
     const f=mEditId?db.financeiro.find(x=>x.id===mEditId):{};
     return `<div class="fg"><label class="fl">Descrição *</label><input class="fi" id="f0" value="${f.descricao||''}"></div>
     <div class="fgrid"><div class="fg"><label class="fl">Cliente</label><select class="fi" id="f1"><option value="">—</option>${db.clientes.map(c=>`<option ${f.cliente===c.nome?'selected':''}>${c.nome}</option>`).join('')}</select></div><div class="fg"><label class="fl">Valor (R$)</label><input class="fi" type="number" id="f2" step="0.01" value="${f.valor||''}"></div></div>
-    <div class="fgrid"><div class="fg"><label class="fl">Vencimento</label><input class="fi" type="date" id="f3" value="${f.vencimento||''}"></div><div class="fg"><label class="fl">Status</label><select class="fi" id="f4"><option ${f.status==='pendente'||!f.status?'selected':''}>pendente</option><option ${f.status==='pago'?'selected':''}>pago</option><option ${f.status==='cancelado'?'selected':''}>cancelado</option></select></div></div>`;
+    <div class="fgrid"><div class="fg"><label class="fl">Vencimento</label><input class="fi" type="date" id="f3" value="${f.vencimento||''}"></div><div class="fg"><label class="fl">Status</label><select class="fi" id="f4"><option ${f.status==='pendente'||!f.status?'selected':''}>pendente</option><option ${f.status==='pago'?'selected':''}>pago</option><option ${f.status==='cancelado'?'selected':''}>cancelado</option></select></div></div>
+    ${mEditId?'':`<div style="border:1px dashed var(--border);border-radius:var(--r);padding:12px;margin-top:6px">
+      <div style="font-size:12px;font-weight:700;margin-bottom:8px"><i class="ti ti-calendar-repeat"></i> Parcelamento <span style="font-weight:400;color:var(--text3)">(o valor acima é o TOTAL)</span></div>
+      <div class="fgrid"><div class="fg"><label class="fl">Nº de parcelas</label><input class="fi" type="number" id="fp-n" min="1" max="60" value="1"></div>
+      <div class="fg"><label class="fl">Intervalo</label><select class="fi" id="fp-int"><option value="1">Mensal</option><option value="0.5">Quinzenal</option><option value="2">Bimestral</option><option value="3">Trimestral</option></select></div></div>
+      <button type="button" class="btn" onclick="gerarParcelasModal()"><i class="ti ti-list-numbers"></i> Gerar parcelas (editar datas)</button>
+      <div id="fp-list" style="margin-top:8px"></div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:8px;cursor:pointer"><input type="checkbox" id="fp-ag" checked> Lançar vencimentos na Agenda</label>
+    </div>`}`;
   },
   lead:()=>{
     const l=mEditId?db.leads.find(x=>x.id===mEditId):{};
@@ -2137,6 +2138,113 @@ function openModal(tipo,obj,_,data){
 }
 function closeModal(){ g('overlay').classList.remove('open'); mEditId=null; window._modalDate=''; _modalAcesso=false; const sb=g('modal-save-btn'); if(sb)sb.onclick=saveModal; }
 function closeModalOut(e){ if(e.target===g('overlay'))closeModal(); }
+
+
+// ══ PARCELAS / CONTRATO ══
+function _addMeses(iso,m){
+  const [y,mo,d]=iso.split('-').map(Number);
+  if(m===0.5){const dt=new Date(y,mo-1,d+15);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');}
+  const t=mo-1+m, ny=y+Math.floor(t/12), nm=((t%12)+12)%12;
+  const ult=new Date(ny,nm+1,0).getDate();
+  return ny+'-'+String(nm+1).padStart(2,'0')+'-'+String(Math.min(d,ult)).padStart(2,'0');
+}
+function calcParcelas(total,n,ini,passo){
+  const cents=Math.round((parseFloat(total)||0)*100), base=Math.floor(cents/n), resto=cents-base*n, out=[];
+  for(let i=0;i<n;i++) out.push({valor:((base+(i===n-1?resto:0))/100).toFixed(2),data:ini?_addMeses(ini,passo*i):''});
+  return out;
+}
+function renderParcelasEdit(ps,boxId){
+  g(boxId).innerHTML=ps.map((p,i)=>`<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="font-size:12px;width:42px">${i+1}/${ps.length}</span><input class="fi" type="date" data-pd="${i}" value="${p.data||''}"><input class="fi" type="number" step="0.01" data-pv="${i}" value="${p.valor}"></div>`).join('');
+}
+function lerParcelasEdit(boxId){
+  const b=g(boxId); if(!b)return [];
+  return [...b.querySelectorAll('[data-pd]')].map(el=>({data:el.value,valor:b.querySelector('[data-pv="'+el.dataset.pd+'"]').value}));
+}
+function gerarParcelasModal(){
+  const n=Math.max(1,Math.min(60,parseInt(g('fp-n').value)||1));
+  if(!g('f2').value||!g('f3').value){toast('Preencha o valor total e o 1º vencimento.','err');return;}
+  renderParcelasEdit(calcParcelas(g('f2').value,n,g('f3').value,parseFloat(g('fp-int').value)),'fp-list');
+}
+async function gravarParcelas(descBase,cliente,status,ps,naAgenda){
+  const n=ps.length;
+  for(let i=0;i<n;i++){
+    const p=ps[i], desc=n>1?descBase+' ('+(i+1)+'/'+n+')':descBase;
+    db.financeiro.push({id:genId(),descricao:desc,cliente,valor:p.valor,vencimento:p.data,status,tipo:'honorarios'});
+    if(naAgenda&&p.data){
+      const ev={id:genId(),titulo:'Receber: '+desc,data:p.data,hora:'09:00',tipo:'financeiro',cliente,local:'',obs:'R$ '+p.valor,googleId:''};
+      if(gToken){try{ev.googleId=await addCalendar(ev)||'';}catch(e){}}
+      db.eventos.push(ev);
+    }
+  }
+  await salvar(salvarFinanceiro);
+  if(naAgenda&&typeof salvarEventos==='function')await salvar(salvarEventos);
+}
+
+let _pdfLibP=null,_mamLibP=null;
+function _loadScript(u){return new Promise((ok,er)=>{const x=document.createElement('script');x.src=u;x.onload=ok;x.onerror=()=>er(new Error('Falha ao carregar '+u));document.head.appendChild(x);});}
+async function extrairTextoContrato(file){
+  const nome=file.name.toLowerCase();
+  if(nome.endsWith('.txt'))return await file.text();
+  const buf=await file.arrayBuffer();
+  if(nome.endsWith('.docx')){
+    if(!window.mammoth){_mamLibP=_mamLibP||_loadScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');await _mamLibP;}
+    return (await window.mammoth.extractRawText({arrayBuffer:buf})).value;
+  }
+  if(nome.endsWith('.pdf')){
+    if(!window.pdfjsLib){_pdfLibP=_pdfLibP||_loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');await _pdfLibP;
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';}
+    const pdf=await window.pdfjsLib.getDocument({data:buf}).promise; let t='';
+    for(let i=1;i<=pdf.numPages;i++){const pg=await pdf.getPage(i);const c=await pg.getTextContent();t+=c.items.map(x=>x.str).join(' ')+'\n';}
+    return t;
+  }
+  throw new Error('Formato não suportado. Use PDF, DOCX ou TXT.');
+}
+function trechosPagamento(t){
+  const ls=t.replace(/\s+/g,' ').split(/(?<=[.;:])\s/), keep=new Set(), re=/R\$|parcela|vencimento|pagamento|honor[aá]rios|entrada|mensal|\bdia\s+\d/i;
+  ls.forEach((l,i)=>{if(re.test(l)){keep.add(i-1);keep.add(i);keep.add(i+1);}});
+  const r=ls.filter((_,i)=>keep.has(i)).join(' ');
+  return (r||t).slice(0,12000);
+}
+function abrirLerContrato(){
+  if(!cfg.claudeKey){toast('Configure a chave Groq em Configurações → Groq IA.','err');return;}
+  g('contrato-file').value=''; g('contrato-file').click();
+}
+async function lerContratoArquivo(inp){
+  const file=inp.files[0]; if(!file)return;
+  showLoading('Lendo o contrato...');
+  try{
+    const txt=await extrairTextoContrato(file);
+    if(txt.replace(/\s/g,'').length<80)throw new Error('Não encontrei texto no arquivo (PDF escaneado?). Use a versão DOCX ou um PDF com texto selecionável.');
+    const prompt='Você extrai a forma de pagamento de honorários de um contrato advocatício brasileiro. Responda SOMENTE com JSON: {"cliente":"nome do contratante ou vazio","descricao":"resumo curto, ex: Honorários","parcelas":[{"data":"AAAA-MM-DD ou vazio","valor":numero}],"observacao":"dúvidas ou condições (ex: êxito, entrada)"}. Se o contrato disser "3 parcelas de R$ 600 a partir de 10/01/2027", gere 3 itens mensais. Se uma data não estiver clara, deixe data vazia. NÃO invente valores. Se não houver pagamento em parcelas, devolva parcelas vazio. Data de hoje: '+new Date().toISOString().slice(0,10)+'.\n\nTRECHOS DO CONTRATO:\n'+trechosPagamento(txt);
+    const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.claudeKey},body:JSON.stringify({model:'llama-3.3-70b-versatile',messages:[{role:'user',content:prompt}],temperature:0,response_format:{type:'json_object'}})});
+    const d=await r.json(); if(d.error)throw new Error(d.error.message||'Erro Groq');
+    const j=JSON.parse(d.choices[0].message.content);
+    hideLoading(); mostrarConfirmaContrato(j,file.name);
+  }catch(e){hideLoading();toast('Erro: '+e.message,'err');}
+}
+function mostrarConfirmaContrato(j,fname){
+  modalType='contrato'; mEditId=null; g('modal-t').textContent='Confirmar parcelas do contrato';
+  const ps=(j.parcelas||[]).map(p=>({data:p.data||'',valor:(parseFloat(p.valor)||0).toFixed(2)}));
+  const nomeC=(j.cliente||'').toLowerCase();
+  const sel=db.clientes.find(c=>nomeC&&(c.nome.toLowerCase().includes(nomeC)||nomeC.includes(c.nome.toLowerCase())));
+  g('modal-b').innerHTML=`<div style="background:var(--amber-bg);color:var(--amber-text);border-radius:var(--r);padding:10px 12px;font-size:12px;margin-bottom:10px"><i class="ti ti-alert-triangle"></i> Leitura automática por IA do arquivo <b>${fname.replace(/[<>&]/g,'')}</b>. <b>Confira valores e datas</b> antes de salvar. Trechos de pagamento do contrato foram enviados à Groq.</div>
+  <div class="fg"><label class="fl">Descrição</label><input class="fi" id="ct-desc" value="${(j.descricao||'Honorários').replace(/"/g,'&quot;')}"></div>
+  <div class="fg"><label class="fl">Cliente</label><select class="fi" id="ct-cli"><option value="">—</option>${db.clientes.map(c=>`<option ${sel&&sel.id===c.id?'selected':''}>${c.nome}</option>`).join('')}</select></div>
+  <div id="ct-list">${ps.length?'':'<div style="font-size:12px;color:var(--text3)">Nenhuma parcela identificada.</div>'}</div>
+  ${j.observacao?`<div style="font-size:12px;color:var(--text3);margin:6px 0">Obs. da IA: ${String(j.observacao).replace(/[<>&]/g,'')}</div>`:''}
+  <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:8px;cursor:pointer"><input type="checkbox" id="ct-ag" checked> Lançar vencimentos na Agenda</label>`;
+  if(ps.length)renderParcelasEdit(ps,'ct-list');
+  const sb=g('modal-save-btn'); sb.onclick=confirmarParcelasContrato;
+  g('overlay').classList.add('open');
+}
+async function confirmarParcelasContrato(){
+  const ps=lerParcelasEdit('ct-list').filter(p=>p.data&&parseFloat(p.valor)>0);
+  if(!ps.length){toast('Informe ao menos uma parcela com data e valor.','err');return;}
+  showLoading('Salvando parcelas...');
+  try{await gravarParcelas(g('ct-desc').value.trim()||'Honorários',g('ct-cli').value,'pendente',ps,g('ct-ag').checked);
+    hideLoading();closeModal();renderFinanceiro();renderDash();toast(ps.length+' parcela(s) lançada(s)!','ok');
+  }catch(e){hideLoading();toast('Erro: '+e.message,'err');}
+}
 
 async function saveModal(){
   if(_saving)return;
@@ -2177,9 +2285,13 @@ async function saveModal(){
     }else if(modalType==='financeiro'){
       if(!g('f0').value.trim()){toast('Descrição é obrigatória.','err');return;}
       const d={descricao:g('f0').value,cliente:g('f1').value,valor:g('f2').value,vencimento:g('f3').value,status:g('f4').value};
-      if(mEditId)Object.assign(db.financeiro.find(x=>x.id===mEditId),d);
-      else db.financeiro.push({id:genId(),...d});
-      await salvar(salvarFinanceiro);
+      if(mEditId){Object.assign(db.financeiro.find(x=>x.id===mEditId),d);await salvar(salvarFinanceiro);}
+      else{
+        const n=Math.max(1,parseInt(g('fp-n')?.value)||1);
+        let ps=lerParcelasEdit('fp-list');
+        if(!ps.length)ps=n>1?calcParcelas(d.valor,n,d.vencimento,parseFloat(g('fp-int').value)):[{valor:d.valor,data:d.vencimento}];
+        await gravarParcelas(d.descricao,d.cliente,d.status,ps,!!g('fp-ag')?.checked&&ps.length>0);
+      }
     }else if(modalType==='lead'){
       if(!g('f0').value.trim()){toast('Nome é obrigatório.','err');return;}
       const d={nome:g('f0').value,telefone:g('f1').value,email:g('f2').value,area:g('f3').value,stage:g('f4').value,obs:g('f5').value};
