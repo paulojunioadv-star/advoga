@@ -183,6 +183,32 @@ html[data-theme="dark"] .cev.reuniao{background:rgba(187,0,255,0.2);color:var(--
 html[data-theme="dark"] .cev.tarefa{background:rgba(255,170,0,0.2);color:var(--amber)}
 html[data-theme="dark"] .cev.processo{background:rgba(255,51,102,0.2);color:var(--red)}
 .cev-more{font-size:10px;color:var(--text3);font-weight:500}
+/* Agenda: categorias com cor única (legenda = filtro) */
+.cev{border-left:3px solid transparent;cursor:pointer}
+.cev:hover{filter:brightness(.95)}
+.cev.k-prazo{background:#fee2e2;color:#991b1b;border-left-color:#dc2626}
+.cev.k-audiencia{background:#ffedd5;color:#9a3412;border-left-color:#ea580c}
+.cev.k-reuniao{background:#dbeafe;color:#1e40af;border-left-color:#2563eb}
+.cev.k-tarefa{background:#ccfbf1;color:#115e59;border-left-color:#0d9488}
+.cev.k-financeiro{background:#fef3c7;color:#92400e;border-left-color:#d97706}
+.cev.k-financeiro.pago{background:#dcfce7;color:#166534;border-left-color:#16a34a}
+.cev.k-outro{background:#f1f5f9;color:#334155;border-left-color:#94a3b8}
+html[data-theme="dark"] .cev.k-prazo{background:rgba(220,38,38,.22);color:#fca5a5}
+html[data-theme="dark"] .cev.k-audiencia{background:rgba(234,88,12,.22);color:#fdba74}
+html[data-theme="dark"] .cev.k-reuniao{background:rgba(37,99,235,.25);color:#93c5fd}
+html[data-theme="dark"] .cev.k-tarefa{background:rgba(13,148,136,.25);color:#5eead4}
+html[data-theme="dark"] .cev.k-financeiro{background:rgba(217,119,6,.22);color:#fcd34d}
+html[data-theme="dark"] .cev.k-financeiro.pago{background:rgba(22,163,74,.22);color:#86efac}
+html[data-theme="dark"] .cev.k-outro{background:rgba(148,163,184,.18);color:#cbd5e1}
+.ag-filtros{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px 0;align-items:center}
+.ag-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;border:1px solid var(--border);background:var(--bg2);color:var(--text2);font-size:12px;font-weight:500;cursor:pointer;user-select:none;transition:opacity .15s}
+.ag-chip .dot{width:9px;height:9px;border-radius:50%}
+.ag-chip.off{opacity:.4;text-decoration:line-through}
+.ag-chip .n{font-size:10px;color:var(--text3)}
+.ag-hint{font-size:11px;color:var(--text3);margin-left:4px}
+.ag-tag{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px}
+.ag-tag .dot{width:7px;height:7px;border-radius:50%}
+.ag-item-atrasado{color:#dc2626;font-weight:700}
 
 /* KANBAN */
 .funil-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
@@ -473,12 +499,14 @@ html[data-theme="dark"] .theme-toggle-icon.moon{opacity:1;color:var(--blue)}
         <button class="btn" onclick="mesAnterior()"><i class="ti ti-chevron-left"></i></button>
         <span class="ct" id="cal-titulo"></span>
         <button class="btn" onclick="proximoMes()"><i class="ti ti-chevron-right"></i></button>
+        <button class="btn" onclick="mesAtual()">Hoje</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn" onclick="sincCalendar()"><i class="ti ti-brand-google"></i> Sync</button>
         <button class="btn btn-p" onclick="openModal('evento')"><i class="ti ti-plus"></i> Novo evento</button>
       </div>
     </div>
+    <div class="ag-filtros" id="ag-filtros"></div>
     <div style="padding:12px;overflow-x:auto"><table class="cal"><thead><tr><th>Dom</th><th>Seg</th><th>Ter</th><th>Qua</th><th>Qui</th><th>Sex</th><th>Sáb</th></tr></thead><tbody id="cal-body"></tbody></table></div>
   </div>
   <div class="card"><div class="ch"><span class="ct">Eventos do mês</span></div><div id="eventos-lista" style="padding:4px 0"></div></div>
@@ -1957,6 +1985,39 @@ function tituloFin(f){
   const v=fmtMoney(f.valor);
   return (f.status==='pago'?'✅ Recebido: ':'💰 A receber: ')+(f.descricao||'Honorários')+' — '+v;
 }
+const AG_CATS=[
+  {k:'prazo',um:'Prazo',nome:'Prazos',cor:'#dc2626'},
+  {k:'audiencia',um:'Audiência',nome:'Audiências',cor:'#ea580c'},
+  {k:'reuniao',um:'Reunião',nome:'Reuniões',cor:'#2563eb'},
+  {k:'tarefa',um:'Tarefa',nome:'Tarefas',cor:'#0d9488'},
+  {k:'financeiro',um:'Financeiro',nome:'Financeiro',cor:'#d97706'},
+  {k:'outro',um:'Outro',nome:'Outros',cor:'#94a3b8'}
+];
+let agOcultas=(function(){try{const v=JSON.parse(localStorage.getItem('ag_ocultas')||'null');if(Array.isArray(v))return v;}catch(e){}return['financeiro'];})();
+function agCat(e){
+  if(e._fin)return 'financeiro';
+  if(e._tarefa)return 'tarefa';
+  if(e._processo)return 'prazo';
+  const t=String(e.tipo||'').toLowerCase();
+  if(t.startsWith('financeiro'))return 'financeiro';
+  if(t==='prazo'||t==='processo')return 'prazo';
+  if(t==='audiencia'||t==='reuniao'||t==='tarefa')return t;
+  return 'outro';
+}
+function agToggle(k){
+  agOcultas=agOcultas.includes(k)?agOcultas.filter(x=>x!==k):[...agOcultas,k];
+  try{localStorage.setItem('ag_ocultas',JSON.stringify(agOcultas));}catch(e){}
+  renderAgenda();
+}
+function agAbrir(ev,origem,id){
+  if(ev)ev.stopPropagation();
+  if(origem==='fin')editItem('financeiro',id);
+  else if(origem==='tarefa')editItem('tarefa',id);
+  else if(origem==='processo')editItem('processo',id);
+  else editItem('evento',id);
+}
+function agOrigem(e){return e._fin?'fin':e._tarefa?'tarefa':e._processo?'processo':'evento';}
+function mesAtual(){const d=new Date();calYear=d.getFullYear();calMonth=d.getMonth();renderAgenda();}
 function renderAgenda(){
   const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   g('cal-titulo').textContent=meses[calMonth]+' '+calYear;
@@ -1966,7 +2027,7 @@ function renderAgenda(){
   const mm=String(calMonth+1).padStart(2,'0');
   // Junta eventos + prazos de tarefas pendentes + prazos de processos com prazo definido
   const extraEvs=[
-    ...db.tarefas.filter(t=>t.prazo&&t.status!=='concluida').map(t=>({titulo:'⚖️ '+t.titulo,data:t.prazo,tipo:'tarefa',cliente:t.cliente||'',_tarefa:true,id:t.id})),
+    ...db.tarefas.filter(t=>t.prazo&&t.status!=='concluida').map(t=>({titulo:t.titulo,data:t.prazo,tipo:'tarefa',cliente:t.cliente||'',_tarefa:true,id:t.id,prioridade:t.prioridade||''})),
     ...db.processos.filter(p=>p.prazo).map(p=>({titulo:'📋 '+(p.assunto||'Prazo processual'),data:p.prazo,tipo:'processo',cliente:p.cliente||'',_processo:true,id:p.id})),
     ...db.financeiro.filter(f=>f.vencimento&&f.status!=='cancelado').map(f=>({titulo:tituloFin(f),data:f.vencimento,tipo:'financeiro'+(f.status==='pago'?' pago':''),cliente:f.cliente||'',_fin:true,id:f.id}))
   ];
@@ -1976,12 +2037,13 @@ function renderAgenda(){
     for(let d=0;d<7;d++,day++){
       const isThis=day>0&&day<=days;
       const ds=calYear+'-'+mm+'-'+String(day).padStart(2,'0');
-      const evs=[...db.eventos.filter(e=>e.data===ds),...extraEvs.filter(e=>e.data===ds)];
+      const evs=[...db.eventos.filter(e=>e.data===ds),...extraEvs.filter(e=>e.data===ds)].filter(e=>!agOcultas.includes(agCat(e)))
+        .sort((a,b)=>AG_CATS.findIndex(c=>c.k===agCat(a))-AG_CATS.findIndex(c=>c.k===agCat(b))||String(a.hora||'').localeCompare(String(b.hora||'')));
       const isToday=isThis&&today.getFullYear()===calYear&&today.getMonth()===calMonth&&today.getDate()===day;
       html+=`<td class="cal-day ${isToday?'today':''} ${!isThis?'other':''}" onclick="openModal('evento',null,null,'${ds}')">`;
       if(isThis){
         html+=`<div class="cdn">${day}</div>`;
-        evs.slice(0,4).forEach(e=>{html+=`<div class="cev ${e.tipo||'outro'}" title="${he(e.titulo)}${e.hora?' · '+e.hora:''}">${e.hora?e.hora+' · ':''}${e.titulo}</div>`;});
+        evs.slice(0,4).forEach(e=>{const k=agCat(e);html+=`<div class="cev k-${k}${String(e.tipo||'').includes('pago')?' pago':''}" title="${he(e.titulo)}${e.cliente?' — '+he(e.cliente):''}${e.hora?' · '+e.hora:''} (clique para abrir)" onclick="agAbrir(event,'${agOrigem(e)}','${e.id}')">${e.hora&&e.hora!=='09:00'?e.hora+' · ':''}${k==='tarefa'?'☐ ':''}${e.titulo}</div>`;});
         if(evs.length>4)html+=`<div class="cev-more">+${evs.length-4} evento(s)</div>`;
       }
       html+='</td>';
@@ -1994,23 +2056,29 @@ function renderAgenda(){
   const mesEvs=[
     ...db.eventos.filter(e=>e.data&&e.data.startsWith(calYear+'-'+mm)),
     ...extraEvs.filter(e=>e.data&&e.data.startsWith(calYear+'-'+mm))
-  ].sort((a,b)=>a.data.localeCompare(b.data));
-  g('eventos-lista').innerHTML=mesEvs.map(e=>{
+  ].sort((a,b)=>a.data.localeCompare(b.data)||String(a.hora||'').localeCompare(String(b.hora||'')));
+  const cont={}; mesEvs.forEach(e=>{const k=agCat(e);cont[k]=(cont[k]||0)+1;});
+  g('ag-filtros').innerHTML=AG_CATS.map(c=>`<span class="ag-chip ${agOcultas.includes(c.k)?'off':''}" onclick="agToggle('${c.k}')" title="Mostrar/ocultar ${c.nome.toLowerCase()}"><span class="dot" style="background:${c.cor}"></span>${c.nome}<span class="n">${cont[c.k]||0}</span></span>`).join('')+'<span class="ag-hint">clique para mostrar/ocultar</span>';
+  const hoje0=new Date();hoje0.setHours(0,0,0,0);
+  g('eventos-lista').innerHTML=mesEvs.filter(e=>!agOcultas.includes(agCat(e))).map(e=>{
+    const cat=AG_CATS.find(c=>c.k===agCat(e));
+    const atrasada=e._tarefa&&new Date(e.data+'T00:00:00')<hoje0;
     const acoes=e._fin?`<button class="btn" onclick="editItem('financeiro','${e.id}')"><i class="ti ti-edit"></i></button>`:e._tarefa?`<button class="btn" onclick="editItem('tarefa','${e.id}')"><i class="ti ti-edit"></i></button>`:
       e._processo?`<button class="btn" onclick="editItem('processo','${e.id}')"><i class="ti ti-edit"></i></button>`:
       `<span class="badge ${e.googleId?'bg':'ba'}">${e.googleId?'✓ Sync':'Pendente'}</span>
        <button class="btn" onclick="editItem('evento','${e.id}')"><i class="ti ti-edit"></i></button>
        <button class="btn btn-r" onclick="delItem('eventos','${e.id}',salvarEventos)"><i class="ti ti-trash"></i></button>`;
     return `
-    <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border)">
+    <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);border-left:4px solid ${cat.cor}">
       <div style="text-align:center;min-width:40px"><div style="font-size:18px;font-weight:700;line-height:1">${fmtDate(e.data).split('/')[0]}</div><div style="font-size:10px;color:var(--text3);text-transform:uppercase">${mAbr[parseInt(fmtDate(e.data).split('/')[1])-1]}</div></div>
       <div style="flex:1"><div style="font-size:13px;font-weight:600">${e.titulo}</div><div style="font-size:11px;color:var(--text2)">${e.cliente||''} ${e.hora?'· '+e.hora:''} ${e.local?'· '+e.local:''}</div></div>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-        <span class="badge ${e.tipo==='audiencia'?'br':e.tipo==='tarefa'?'ba':e.tipo==='processo'?'bp':'bb'}">${e.tipo||'evento'}</span>
+        ${atrasada?'<span class="ag-item-atrasado">atrasada</span>':''}
+        <span class="ag-tag" style="background:${cat.cor}1f;color:${cat.cor}"><span class="dot" style="background:${cat.cor}"></span>${cat.um}</span>
         ${acoes}
       </div>
     </div>`;
-  }).join('')||'<div style="padding:16px;text-align:center;color:var(--text3);font-size:13px">Nenhum evento neste mês.</div>';
+  }).join('')||('<div style="padding:16px;text-align:center;color:var(--text3);font-size:13px">'+(mesEvs.length?'Nenhum item visível — ative as categorias acima.':'Nenhum evento neste mês.')+'</div>');
 }
 function mesAnterior(){ calMonth--; if(calMonth<0){calMonth=11;calYear--;} renderAgenda(); }
 function proximoMes(){  calMonth++; if(calMonth>11){calMonth=0;calYear++;} renderAgenda(); }
