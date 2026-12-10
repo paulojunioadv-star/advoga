@@ -172,6 +172,10 @@ select.fi option{background:var(--bg2);color:var(--text)}
 .cev.reuniao{background:#f3e8ff;color:#6b21a8}
 .cev.outro,.cev.compromisso{background:var(--blue-bg);color:var(--blue-text)}
 .cev.tarefa{background:#fef3c7;color:#92400e}
+.cev.financeiro{background:#fef3c7;color:#92400e}
+.cev.financeiro.pago{background:#dcfce7;color:#166534}
+html[data-theme="dark"] .cev.financeiro{background:rgba(245,158,11,0.2);color:#fbbf24}
+html[data-theme="dark"] .cev.financeiro.pago{background:rgba(34,197,94,0.2);color:#4ade80}
 .cev.processo{background:#fce7f3;color:#9d174d}
 html[data-theme="dark"] .cev.audiencia{background:rgba(0,212,255,0.2);color:var(--blue)}
 html[data-theme="dark"] .cev.prazo{background:rgba(255,51,102,0.2);color:var(--red)}
@@ -1232,7 +1236,7 @@ const ABA_KEYS={
   Clientes: 'id,nome,cpf,nascimento,rg,telefone,email,profissao,estadoCivil,rua,bairro,cep,cidade,estado,area,status,obs,driveFolderId'.split(','),
   Processos:'id,numero,assunto,cliente,vara,status,prazo,obs,area'.split(','),
   Tarefas:  'id,titulo,cliente,prazo,prioridade,status,obs'.split(','),
-  Financeiro:'id,descricao,cliente,valor,vencimento,status,tipo'.split(','),
+  Financeiro:'id,descricao,cliente,valor,vencimento,status,tipo,googleId'.split(','),
   Leads:    'id,nome,telefone,email,area,stage,obs'.split(','),
   Eventos:  'id,titulo,data,hora,tipo,cliente,local,obs,googleId'.split(','),
   KbProc:   'id,titulo,cliente,numero,fase,prazo,prioridade,obs,resp'.split(','),
@@ -1949,6 +1953,10 @@ async function uploadParaCliente(clienteId){
 }
 
 // ══ AGENDA ══
+function tituloFin(f){
+  const v=fmtMoney(f.valor);
+  return (f.status==='pago'?'✅ Recebido: ':'💰 A receber: ')+(f.descricao||'Honorários')+' — '+v;
+}
 function renderAgenda(){
   const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   g('cal-titulo').textContent=meses[calMonth]+' '+calYear;
@@ -1959,7 +1967,8 @@ function renderAgenda(){
   // Junta eventos + prazos de tarefas pendentes + prazos de processos com prazo definido
   const extraEvs=[
     ...db.tarefas.filter(t=>t.prazo&&t.status!=='concluida').map(t=>({titulo:'⚖️ '+t.titulo,data:t.prazo,tipo:'tarefa',cliente:t.cliente||'',_tarefa:true,id:t.id})),
-    ...db.processos.filter(p=>p.prazo).map(p=>({titulo:'📋 '+(p.assunto||'Prazo processual'),data:p.prazo,tipo:'processo',cliente:p.cliente||'',_processo:true,id:p.id}))
+    ...db.processos.filter(p=>p.prazo).map(p=>({titulo:'📋 '+(p.assunto||'Prazo processual'),data:p.prazo,tipo:'processo',cliente:p.cliente||'',_processo:true,id:p.id})),
+    ...db.financeiro.filter(f=>f.vencimento&&f.status!=='cancelado').map(f=>({titulo:tituloFin(f),data:f.vencimento,tipo:'financeiro'+(f.status==='pago'?' pago':''),cliente:f.cliente||'',_fin:true,id:f.id}))
   ];
   let html='',day=1-first;
   for(let w=0;w<6;w++){
@@ -1987,7 +1996,7 @@ function renderAgenda(){
     ...extraEvs.filter(e=>e.data&&e.data.startsWith(calYear+'-'+mm))
   ].sort((a,b)=>a.data.localeCompare(b.data));
   g('eventos-lista').innerHTML=mesEvs.map(e=>{
-    const acoes=e._tarefa?`<button class="btn" onclick="editItem('tarefa','${e.id}')"><i class="ti ti-edit"></i></button>`:
+    const acoes=e._fin?`<button class="btn" onclick="editItem('financeiro','${e.id}')"><i class="ti ti-edit"></i></button>`:e._tarefa?`<button class="btn" onclick="editItem('tarefa','${e.id}')"><i class="ti ti-edit"></i></button>`:
       e._processo?`<button class="btn" onclick="editItem('processo','${e.id}')"><i class="ti ti-edit"></i></button>`:
       `<span class="badge ${e.googleId?'bg':'ba'}">${e.googleId?'✓ Sync':'Pendente'}</span>
        <button class="btn" onclick="editItem('evento','${e.id}')"><i class="ti ti-edit"></i></button>
@@ -2184,19 +2193,22 @@ function gerarParcelasModal(){
   if(!g('f2').value||!g('f3').value){toast('Preencha o valor total e o 1º vencimento.','err');return;}
   renderParcelasEdit(calcParcelas(g('f2').value,n,g('f3').value,parseFloat(g('fp-int').value)),'fp-list');
 }
+async function atualizarCalendarFin(f){
+  if(!gToken||!f.googleId)return;
+  try{
+    const body={summary:tituloFin(f)}; if(f.vencimento){body.start={dateTime:f.vencimento+'T09:00:00',timeZone:'America/Sao_Paulo'};body.end={dateTime:f.vencimento+'T10:00:00',timeZone:'America/Sao_Paulo'};}
+    await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events/'+f.googleId,{method:'PATCH',headers:{Authorization:'Bearer '+gToken,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  }catch(e){}
+}
 async function gravarParcelas(descBase,cliente,status,ps,naAgenda){
   const n=ps.length;
   for(let i=0;i<n;i++){
     const p=ps[i], desc=n>1?descBase+' ('+(i+1)+'/'+n+')':descBase;
-    db.financeiro.push({id:genId(),descricao:desc,cliente,valor:p.valor,vencimento:p.data,status,tipo:'honorarios'});
-    if(naAgenda&&p.data){
-      const ev={id:genId(),titulo:'Receber: '+desc,data:p.data,hora:'09:00',tipo:'financeiro',cliente,local:'',obs:'R$ '+p.valor,googleId:''};
-      if(gToken){try{ev.googleId=await addCalendar(ev)||'';}catch(e){}}
-      db.eventos.push(ev);
-    }
+    const fin={id:genId(),descricao:desc,cliente,valor:p.valor,vencimento:p.data,status,tipo:'honorarios',googleId:''};
+    if(naAgenda&&p.data&&gToken){try{fin.googleId=await addCalendar({titulo:tituloFin(fin),data:p.data,hora:'09:00',cliente,obs:'Lançado pelo Financeiro do CRM'})||'';}catch(e){}}
+    db.financeiro.push(fin);
   }
   await salvar(salvarFinanceiro);
-  if(naAgenda&&typeof salvarEventos==='function')await salvar(salvarEventos);
 }
 
 let _pdfLibP=null,_mamLibP=null;
@@ -2380,7 +2392,7 @@ async function saveModal(){
     }else if(modalType==='financeiro'){
       if(!g('f0').value.trim()){toast('Descrição é obrigatória.','err');return;}
       const d={descricao:g('f0').value,cliente:g('f1').value,valor:g('f2').value,vencimento:g('f3').value,status:g('f4').value};
-      if(mEditId){Object.assign(db.financeiro.find(x=>x.id===mEditId),d);await salvar(salvarFinanceiro);}
+      if(mEditId){const fo=db.financeiro.find(x=>x.id===mEditId);Object.assign(fo,d);await atualizarCalendarFin(fo);await salvar(salvarFinanceiro);}
       else{
         const n=Math.max(1,parseInt(g('fp-n')?.value)||1);
         let ps=lerParcelasEdit('fp-list');
@@ -2420,6 +2432,7 @@ function editItem(tipo,id){
 
 async function delItem(col,id,fn){
   if(!confirm('Confirmar exclusão?'))return;
+  if(col==='financeiro'&&gToken){const f=db.financeiro.find(x=>x.id===id); if(f&&f.googleId){try{await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events/'+f.googleId,{method:'DELETE',headers:{Authorization:'Bearer '+gToken}});}catch(e){}}}
   db[col]=db[col].filter(x=>x.id!==id);
   await salvar(fn); renderAll(); if(cur==='agenda')renderAgenda(); toast('Excluído.','ok');
 }
