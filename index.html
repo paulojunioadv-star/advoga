@@ -1572,14 +1572,32 @@ function renderTarefas(){
     <td><div style="display:flex;gap:4px"><button class="btn" onclick="editItem('tarefa','${t.id}')"><i class="ti ti-edit"></i></button><button class="btn btn-r" onclick="delItem('tarefas','${t.id}',salvarTarefas)"><i class="ti ti-trash"></i></button></div></td></tr>`).join('')||emptyRow(6,'checkbox','Nenhuma tarefa.');
 }
 
+function cobrarWpp(id){
+  const f=db.financeiro.find(x=>x.id===id); if(!f)return;
+  const c=db.clientes.find(x=>x.nome===f.cliente);
+  let tel=((c&&c.telefone)||'').replace(/\D/g,'');
+  if(!tel){toast('Esse cliente não tem telefone cadastrado.','err');return;}
+  if(!(tel.startsWith('55')&&tel.length>=12))tel='55'+tel;
+  const hoje=new Date().toISOString().slice(0,10);
+  const nome=(f.cliente||'').split(' ')[0];
+  const v=fmtMoney(f.valor), dt=fmtDate(f.vencimento), desc=f.descricao||'honorários';
+  const ass='Atenciosamente,\nEscritório '+(cfg.nome||'')+(cfg.oab?' — '+cfg.oab:'');
+  let corpo;
+  if(!f.vencimento) corpo='consta em aberto o pagamento referente a '+desc+', no valor de '+v+'. Poderia nos informar a previsão de pagamento?';
+  else if(f.vencimento<hoje) corpo='identificamos que o pagamento referente a '+desc+', no valor de '+v+', com vencimento em '+dt+', ainda consta em aberto. Se já realizou o pagamento, pode nos enviar o comprovante? Caso contrário, poderia nos informar a previsão?';
+  else if(f.vencimento===hoje) corpo='passando para lembrar que o pagamento referente a '+desc+', no valor de '+v+', vence hoje ('+dt+'). Qualquer dúvida, estamos à disposição.';
+  else corpo='passando para lembrar que o pagamento referente a '+desc+', no valor de '+v+', vence em '+dt+'. Qualquer dúvida, estamos à disposição.';
+  const msg='Olá, '+nome+', tudo bem? Aqui é do escritório do(a) advogado(a) '+(cfg.nome||'')+'. Estou entrando em contato porque '+corpo+'\n\n'+ass;
+  window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(msg),'_blank');
+}
 function renderFinanceiro(){
   const rec=db.financeiro.filter(f=>f.status==='pago').reduce((a,b)=>a+(parseFloat(b.valor)||0),0);
   const pend=db.financeiro.filter(f=>f.status==='pendente').reduce((a,b)=>a+(parseFloat(b.valor)||0),0);
   g('f-rec').textContent=fmtMoney(rec); g('f-pend').textContent=fmtMoney(pend); g('f-tot').textContent=fmtMoney(rec+pend);
   g('fin-body').innerHTML=db.financeiro.map(f=>`
     <tr><td>${f.descricao||'—'}</td><td>${f.cliente||'—'}</td><td style="font-weight:600">${fmtMoney(f.valor)}</td><td>${fmtDate(f.vencimento)||'—'}</td>
-    <td><span class="badge ${f.status==='pago'?'bg':'ba'}">${f.status||'—'}</span></td>
-    <td><div style="display:flex;gap:4px"><button class="btn" onclick="editItem('financeiro','${f.id}')"><i class="ti ti-edit"></i></button><button class="btn btn-r" onclick="delItem('financeiro','${f.id}',salvarFinanceiro)"><i class="ti ti-trash"></i></button></div></td></tr>`).join('')||emptyRow(6,'currency-dollar','Nenhum lançamento.');
+    <td><span class="badge ${f.status==='pago'?'bg':'ba'}">${f.status||'—'}</span>${(f.status==='pendente'&&f.vencimento&&f.vencimento<new Date().toISOString().slice(0,10))?' <span class="badge br">vencido</span>':''}</td>
+    <td><div style="display:flex;gap:4px">${f.status==='pendente'?`<button class="btn" title="Cobrar pelo WhatsApp" style="color:#16a34a" data-id="${f.id}" onclick="cobrarWpp(this.dataset.id)"><i class="ti ti-brand-whatsapp"></i></button>`:''}<button class="btn" onclick="editItem('financeiro','${f.id}')"><i class="ti ti-edit"></i></button><button class="btn btn-r" onclick="delItem('financeiro','${f.id}',salvarFinanceiro)"><i class="ti ti-trash"></i></button></div></td></tr>`).join('')||emptyRow(6,'currency-dollar','Nenhum lançamento.');
 }
 
 // ══════════════════════════════════════════════
