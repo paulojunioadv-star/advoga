@@ -1518,7 +1518,7 @@ function renderClientes(){
       :'—';
     var driveCell=c.driveFolderId
       ?('<div style="display:flex;gap:4px">'
-        +'<a class="btn" href="https://drive.google.com/drive/folders/'+c.driveFolderId+'" target="_blank">'
+        +'<a class="btn" href=\"'+_driveLink(c.driveFolderId)+'\" target="_blank">'
         +'<i class="ti ti-folder-open"></i> Abrir</a>'
         +'<button class="btn" data-cid="'+c.id+'" onclick="uploadParaCliente(this.dataset.cid)">'
         +'<i class="ti ti-upload"></i></button></div>')
@@ -1933,7 +1933,7 @@ function renderDrive(){
         +'<button class="btn" onclick="sincronizarPastasDrive(false)"><i class="ti ti-refresh"></i> Sincronizar pastas</button>'
         +'<button class="btn" onclick="definirPastaClientesDrive()" title="Escolher outra pasta CLIENTES"><i class="ti ti-settings"></i></button>'
         +(window._crmRootFolderId
-          ?'<a class="btn btn-p" href="https://drive.google.com/drive/folders/'+window._crmRootFolderId+'" target="_blank"><i class="ti ti-external-link"></i> Abrir pasta CLIENTES</a>'
+          ?'<a class="btn btn-p" href=\"'+_driveLink(window._crmRootFolderId)+'\" target="_blank"><i class="ti ti-external-link"></i> Abrir pasta CLIENTES</a>'
           :'<button class="btn" onclick="abrirPastaRaizDrive()"><i class="ti ti-folder-open"></i> Abrir pasta raiz</button>')
         +'</div>';
       el.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
@@ -1951,13 +1951,13 @@ function renderDrive(){
     +db.clientes.map(c=>{
       const folderPath=(localStorage.getItem(LS_DRIVE_CLIENTES)?'CLIENTES / ':'Advoga CRM / Clientes / ')+(c._pastaNome||c.nome);
       const driveActions=c.driveFolderId
-        ?('<a class="btn" href="https://drive.google.com/drive/folders/'+c.driveFolderId+'" target="_blank"><i class="ti ti-folder-open"></i> Abrir</a>'
+        ?('<a class="btn" href=\"'+_driveLink(c.driveFolderId)+'\" target="_blank"><i class="ti ti-folder-open"></i> Abrir</a>'
           +'<button class="btn" onclick="uploadParaCliente(this.dataset.cid)" data-cid="'+c.id+'" title="Upload"><i class="ti ti-upload"></i> Upload</button>')
         :'<button class="btn" onclick="criarPastaEAtualizar(\''+ c.id +'\')" title="Criar pasta"><i class="ti ti-folder-plus"></i> Criar pasta</button>';
       return '<tr>'
         +'<td><div class="fr"><div class="av '+avClass(c.nome)+'">'+initials(c.nome)+'</div><span>'+he(c.nome)+'</span></div></td>'
         +'<td>'+(c.driveFolderId
-          ?('<a href="https://drive.google.com/drive/folders/'+c.driveFolderId+'" target="_blank" style="color:var(--blue);text-decoration:none;font-size:12px">'+folderPath+'</a>')
+          ?('<a href=\"'+_driveLink(c.driveFolderId)+'\" target="_blank" style="color:var(--blue);text-decoration:none;font-size:12px">'+folderPath+'</a>')
           :'<span style="color:var(--text3);font-size:12px">Pasta não criada</span>')+'</td>'
         +'<td><div style="display:flex;gap:4px">'+driveActions+'</div></td>'
         +'</tr>';
@@ -1970,7 +1970,7 @@ async function abrirPastaRaizDrive(){
   showLoading('Localizando pasta raiz...');
   try{
     const rootId=(await localizarPastaClientesDrive())||await buscarOuCriarPasta('Advoga CRM',null);
-    if(rootId){window._crmRootFolderId=rootId;window.open('https://drive.google.com/drive/folders/'+rootId,'_blank');renderDrive();}
+    if(rootId){window._crmRootFolderId=rootId;window.open(_driveLink(rootId),'_blank');renderDrive();}
   }catch(e){toast('Erro: '+e.message,'err');}
   finally{hideLoading();}
 }
@@ -2129,6 +2129,8 @@ async function sincCalendar(){
 }
 
 // ══ DRIVE ══
+// Link de pasta do Drive sempre na conta conectada ao CRM (evita abrir em outro Gmail do navegador)
+function _driveLink(id){ return 'https://drive.google.com/drive/folders/'+id+(gUser?'?authuser='+encodeURIComponent(gUser):''); }
 async function buscarOuCriarPasta(nome,pai){
   const q=`name='${String(nome).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}'${pai?" and '"+pai+"' in parents":''} and mimeType='application/vnd.google-apps.folder' and trashed=false`;
   const r=await(await fetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+'&fields=files(id)',{headers:{Authorization:'Bearer '+gToken}})).json();
