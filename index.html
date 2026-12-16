@@ -1358,6 +1358,7 @@ async function carregarDados(){
   salvarLocal(); renderAll();
   if(cur==='agenda')renderAgenda();
   if(window._painelLocal) sincronizarPastasPC(true);
+  if(gToken) sincronizarPastasDrive(true);
 }
 
 async function salvarAba(aba,dados){
@@ -1928,13 +1929,17 @@ function renderDrive(){
   if(el){
     if(gToken){
       // Find root CRM folder ID from any client (all share same root)
-      const rootBtn=window._crmRootFolderId
-        ?'<a class="btn btn-p" href="https://drive.google.com/drive/folders/'+window._crmRootFolderId+'" target="_blank" style="margin-left:auto"><i class="ti ti-external-link"></i> Abrir pasta raiz</a>'
-        :'<button class="btn" onclick="abrirPastaRaizDrive()" style="margin-left:auto"><i class="ti ti-folder-open"></i> Abrir pasta raiz</button>';
+      const rootBtn='<div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">'
+        +'<button class="btn" onclick="sincronizarPastasDrive(false)"><i class="ti ti-refresh"></i> Sincronizar pastas</button>'
+        +'<button class="btn" onclick="definirPastaClientesDrive()" title="Escolher outra pasta CLIENTES"><i class="ti ti-settings"></i></button>'
+        +(window._crmRootFolderId
+          ?'<a class="btn btn-p" href="https://drive.google.com/drive/folders/'+window._crmRootFolderId+'" target="_blank"><i class="ti ti-external-link"></i> Abrir pasta CLIENTES</a>'
+          :'<button class="btn" onclick="abrirPastaRaizDrive()"><i class="ti ti-folder-open"></i> Abrir pasta raiz</button>')
+        +'</div>';
       el.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
         +'<i class="ti ti-brand-google-drive" style="font-size:18px;color:var(--blue)"></i>'
         +'<div><div style="font-weight:600;font-size:13px">Drive conectado: '+gUser+'</div>'
-        +'<div style="font-size:11px;color:var(--text3)">Pastas automáticas por cliente no Google Drive.</div></div>'
+        +'<div style="font-size:11px;color:var(--text3)">Ligado à pasta CLIENTES do seu PC (sincronizada pelo Google Drive). Pastas novas entram sozinhas.</div>'+(window._pastasSemCliente&&window._pastasSemCliente.length?'<div style="font-size:11px;color:var(--amber-text);margin-top:4px">Pastas sem cliente no CRM: '+he(window._pastasSemCliente.join(', '))+'</div>':'')+'</div>'
         +rootBtn+'</div>';
     } else {
       el.innerHTML='<div style="font-size:13px;color:var(--text3)">Conecte o Google para acessar o Drive.</div>';
@@ -1944,7 +1949,7 @@ function renderDrive(){
   if(!tbl)return;
   tbl.innerHTML='<table><thead><tr><th>Cliente</th><th>Pasta no Drive</th><th>Ações</th></tr></thead><tbody>'
     +db.clientes.map(c=>{
-      const folderPath='Advoga CRM / Clientes / '+c.nome;
+      const folderPath=(localStorage.getItem(LS_DRIVE_CLIENTES)?'CLIENTES / ':'Advoga CRM / Clientes / ')+(c._pastaNome||c.nome);
       const driveActions=c.driveFolderId
         ?('<a class="btn" href="https://drive.google.com/drive/folders/'+c.driveFolderId+'" target="_blank"><i class="ti ti-folder-open"></i> Abrir</a>'
           +'<button class="btn" onclick="uploadParaCliente(this.dataset.cid)" data-cid="'+c.id+'" title="Upload"><i class="ti ti-upload"></i> Upload</button>')
@@ -1964,7 +1969,7 @@ async function abrirPastaRaizDrive(){
   if(!gToken){toast('Conecte o Google primeiro.','err');return;}
   showLoading('Localizando pasta raiz...');
   try{
-    const rootId=await buscarOuCriarPasta('Advoga CRM',null);
+    const rootId=(await localizarPastaClientesDrive())||await buscarOuCriarPasta('Advoga CRM',null);
     if(rootId){window._crmRootFolderId=rootId;window.open('https://drive.google.com/drive/folders/'+rootId,'_blank');renderDrive();}
   }catch(e){toast('Erro: '+e.message,'err');}
   finally{hideLoading();}
@@ -2125,17 +2130,94 @@ async function sincCalendar(){
 
 // ══ DRIVE ══
 async function buscarOuCriarPasta(nome,pai){
-  const q=`name='${nome}'${pai?" and '"+pai+"' in parents":''} and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const q=`name='${String(nome).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}'${pai?" and '"+pai+"' in parents":''} and mimeType='application/vnd.google-apps.folder' and trashed=false`;
   const r=await(await fetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+'&fields=files(id)',{headers:{Authorization:'Bearer '+gToken}})).json();
   if(r.files&&r.files.length>0)return r.files[0].id;
   const cr=await(await fetch('https://www.googleapis.com/drive/v3/files',{method:'POST',headers:{Authorization:'Bearer '+gToken,'Content-Type':'application/json'},body:JSON.stringify({name:nome,mimeType:'application/vnd.google-apps.folder',parents:pai?[pai]:[]})})).json();
   return cr.id||null;
 }
 async function criarPastaCliente(nome){
+  // Cria dentro da pasta CLIENTES sincronizada com o PC; se ela não existir no Drive, usa a estrutura antiga
+  const raiz=await localizarPastaClientesDrive();
+  if(raiz) return await buscarOuCriarPasta(nome,raiz);
   const root=await buscarOuCriarPasta('Advoga CRM',null);
   const cli=await buscarOuCriarPasta('Clientes',root);
   return await buscarOuCriarPasta(nome,cli);
 }
+
+// ══ PASTA CLIENTES (PC ↔ Google Drive) ══
+// A pasta CLIENTES do PC é sincronizada pelo Google Drive para computador. Aqui o CRM acha essa pasta no Drive
+// e liga cada cliente à subpasta de mesmo nome, para "Abrir" ir direto aos documentos dele.
+var LS_DRIVE_CLIENTES='crm_drive_clientes_root';
+var _IGNORAR_PASTA=/^(_|\.|claude outputs$|cliente novo$)/i;
+async function _driveGet(q,fields){
+  let out=[], token='';
+  do{
+    const url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+'&fields=nextPageToken,files('+fields+')&pageSize=1000&includeItemsFromAllDrives=true&supportsAllDrives=true'+(token?'&pageToken='+token:'');
+    const r=await(await fetch(url,{headers:{Authorization:'Bearer '+gToken}})).json();
+    if(r.error) throw new Error(r.error.message);
+    out=out.concat(r.files||[]); token=r.nextPageToken||'';
+  }while(token);
+  return out;
+}
+async function localizarPastaClientesDrive(forcar){
+  if(!gToken) return null;
+  const salvo=localStorage.getItem(LS_DRIVE_CLIENTES);
+  if(salvo&&!forcar){ window._crmRootFolderId=salvo; return salvo; }
+  const cands=await _driveGet("name='CLIENTES' and mimeType='application/vnd.google-apps.folder' and trashed=false",'id,modifiedTime');
+  if(!cands.length) return null;
+  // Se houver mais de uma, fica com a que tem mais subpastas com nome de cliente do CRM
+  let melhor=cands[0].id, pontos=-1;
+  if(cands.length>1){
+    const nomes=new Set(db.clientes.map(c=>_normNome(c.nome)));
+    for(const f of cands){
+      const filhas=await _driveGet("'"+f.id+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false",'name');
+      const pt=filhas.filter(x=>nomes.has(_normNome(x.name))).length+filhas.length/1000;
+      if(pt>pontos){pontos=pt;melhor=f.id;}
+    }
+  }
+  localStorage.setItem(LS_DRIVE_CLIENTES,melhor); window._crmRootFolderId=melhor;
+  return melhor;
+}
+async function definirPastaClientesDrive(){
+  const v=prompt('Cole o link da pasta CLIENTES no Google Drive (ou deixe em branco para procurar automaticamente):','');
+  if(v===null) return;
+  const m=v.match(/folders\/([\w-]+)/)||v.match(/^([\w-]{20,})$/);
+  if(m){ localStorage.setItem(LS_DRIVE_CLIENTES,m[1]); window._crmRootFolderId=m[1]; }
+  else localStorage.removeItem(LS_DRIVE_CLIENTES);
+  await sincronizarPastasDrive(false,!m);
+}
+let _sincDriveRodando=false, _sincDriveUltima=0;
+async function sincronizarPastasDrive(silencioso,forcarBusca){
+  if(!gToken||_sincDriveRodando) return;
+  _sincDriveRodando=true; if(!silencioso) showLoading('Sincronizando pastas do Drive...');
+  try{
+    const raiz=await localizarPastaClientesDrive(forcarBusca);
+    if(!raiz){ if(!silencioso) toast('Não achei a pasta CLIENTES no Google Drive. Ela já terminou de subir?','err'); return; }
+    const pastas=(await _driveGet("'"+raiz+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false",'id,name'))
+      .filter(f=>!_IGNORAR_PASTA.test(f.name.trim()));
+    const porNome={}; pastas.forEach(f=>{ porNome[_normNome(f.name)]=f; const base=f.name.split(' - ')[0]; if(!porNome[_normNome(base)]) porNome[_normNome(base)]=f; });
+    let ligados=0, mudou=false;
+    db.clientes.forEach(c=>{
+      const n=_normNome(c.nome); if(!n) return;
+      let f=porNome[n];
+      if(!f){ // nome curto no CRM (ex.: "Janaína") → pasta única que começa com ele
+        const ini=pastas.filter(p=>_normNome(p.name).startsWith(n+' '));
+        if(ini.length===1) f=ini[0];
+      }
+      if(f){ ligados++; c._pastaNome=f.name; if(c.driveFolderId!==f.id){ c.driveFolderId=f.id; mudou=true; } }
+    });
+    window._pastasSemCliente=pastas.filter(f=>!db.clientes.some(c=>c.driveFolderId===f.id)).map(f=>f.name);
+    if(mudou) await salvar(salvarClientes);
+    _sincDriveUltima=Date.now();
+    renderDrive();
+    if(!silencioso) toast(ligados+' cliente(s) ligados às pastas do Drive'+(mudou?' ✓':' (já estava tudo em dia)'),'ok');
+  }catch(e){ if(!silencioso) toast('Erro ao sincronizar pastas: '+e.message,'err'); }
+  finally{ _sincDriveRodando=false; if(!silencioso) hideLoading(); }
+}
+// Confere sozinho a cada 5 minutos (pastas novas criadas no PC entram assim que o Drive termina de subir)
+setInterval(function(){ if(gToken&&!document.hidden) sincronizarPastasDrive(true); },5*60*1000);
+document.addEventListener('visibilitychange',function(){ if(!document.hidden&&gToken&&Date.now()-_sincDriveUltima>60*1000) sincronizarPastasDrive(true); });
 async function criarPastaEAtualizar(id){
   const c=db.clientes.find(x=>x.id===id); if(!c)return;
   if(!gToken){toast('Conecte o Google Drive.','err');return;}
